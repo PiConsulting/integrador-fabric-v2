@@ -245,7 +245,12 @@ if sp_kv_url.strip():
         tok = token_sp()
         sp_oid = claims(tok)["oid"]
         fabric_sp = Fabric(tok, "service principal")
-        fabric_sp.call("GET", f"/workspaces/{WS}")
+        try:
+            fabric_sp.call("GET", f"/workspaces/{WS}")
+        except RuntimeError as e:
+            if "403" in str(e) or "404" in str(e):
+                raise RuntimeError("el service principal no tiene rol en este workspace: darle Contributor") from None
+            raise
         try:
             rol = next((r["role"] for r in usuario.lista(f"/workspaces/{WS}/roleAssignments")
                         if (r.get("principal") or {}).get("id", "").lower() == sp_oid.lower()), "via grupo")
