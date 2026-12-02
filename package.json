@@ -1,6 +1,6 @@
 {
   "name": "integrador-fabric",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "Integrador de ingesta para Microsoft Fabric: instalador del integrador y de su app.",

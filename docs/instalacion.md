@@ -17,7 +17,7 @@ Los prepara un administrador de Azure/Fabric **antes** de correr el instalador, 
 
 | # | Requisito | Detalle |
 |---|---|---|
-| 1 | Capacidad Fabric | Los workspaces asignados a una capacidad F (F2 alcanza para probar; F32 o más para volumen) |
+| 1 | Capacidad Fabric | Los workspaces asignados a una capacidad F. En F2 y F4 Fabric solo admite pools de 1 nodo: el integrador no crea pools propios y los tres perfiles de cómputo usan el Starter Pool, con poca concurrencia (las cargas en paralelo esperan su turno). Sirve para probar; para volumen, F32 o más |
 | 2 | Usuario que instala | Rol **Admin** en cada workspace y Node.js 20 o más. Inicia sesión con `az login` o, si no hay sesión, en el navegador |
 | 3 | Service principal (SP) | Una aplicación de Entra ID que publica y ejecuta los pipelines. Rol **Contributor** en cada workspace. Si el tenant restringe las APIs de Fabric a un grupo de seguridad, el SP tiene que estar en ese grupo |
 | 4 | Secretos del SP en Key Vault | Client id, client secret y, opcionalmente, tenant. El usuario que instala y la identidad del workspace necesitan leerlos (rol *Key Vault Secrets User* o política de acceso *Get*) |

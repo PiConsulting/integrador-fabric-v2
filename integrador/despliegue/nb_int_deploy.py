@@ -290,12 +290,24 @@ else:
 
 # Pools, environments, variable library, notebooks y pipelines.
 pools = {p["name"]: p for p in usuario.lista(f"/workspaces/{WS}/spark/pools")}
+try:
+    sku = next((c.get("sku", "") for c in usuario.lista("/capacities") if c["id"] == workspace.get("capacityId")), "")
+except Exception:
+    sku = ""
+# F2 y F4 solo admiten pools de 1 nodo: no se crean pools propios (lo confirma aplicar con el limite que da Fabric).
+capacidad_chica = sku in ("F2", "F4")
 for nombre in POOLS:
-    accion(nombre, "Pool", "usar existente" if nombre in pools else "crear")
+    if nombre in pools:
+        accion(nombre, "Pool", "usar existente")
+    elif capacidad_chica:
+        accion(nombre, "Pool", "omitir", f"capacidad {sku}: solo admite pools de 1 nodo; los perfiles usan el Starter Pool")
+    else:
+        accion(nombre, "Pool", "crear", "se ajusta al maximo de nodos que admita la capacidad" + (f" ({sku})" if sku else ""))
 for nombre, cfg in ENTORNOS.items():
     it = existente(nombre, "Environment")
     accion(nombre, "Environment", f"usar existente ({ubicacion(it)})" if it else "crear",
-           "" if it else f"pool {cfg['pool']}, en {SUBCARPETAS['configuracion']}")
+           "" if it else f"pool {'Starter Pool (por defecto del workspace)' if capacidad_chica else cfg['pool']}, "
+                         f"en {SUBCARPETAS['configuracion']}")
 it = existente("vl_int_config", "VariableLibrary")
 accion("vl_int_config", "VariableLibrary", "actualizar" if it else "crear",
        f"{ubicacion(it)}; ambiente {ambiente}" if it else f"ambiente {ambiente}, en {SUBCARPETAS['configuracion']}")
@@ -463,21 +475,55 @@ crear_o_actualizar(usuario, "vl_int_config", "VariableLibrary", SUBCARPETAS["con
         "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/variableLibrary/definition/settings/1.0.0/schema.json",
         "valueSetsOrder": []})]})
 
-# 3. Pools y environments (los existentes no se tocan: pueden estar ajustados a mano)
+# 3. Pools y environments (los existentes no se tocan: pueden estar ajustados a mano). El maximo de nodos de un pool
+# depende de la capacidad: si Fabric rechaza el pool, se recorta al limite que informa; con limite 1 no se crea y los
+# environments quedan con la configuracion por defecto del workspace (Starter Pool), que siempre entra en la capacidad.
+def crear_pool(nombre, cfg):
+    try:
+        return usuario.call("POST", f"/workspaces/{WS}/spark/pools", {"name": nombre, **cfg})
+    except RuntimeError as e:
+        limite = re.search(r"upper limit: (\d+)", str(e))
+        if "SparkSettingsInvalidNodeCount" not in str(e) or not limite:
+            raise
+        n = int(limite.group(1))
+        if n < 2:
+            return None
+        ajustado = {**cfg, "autoScale": {**cfg["autoScale"], "maxNodeCount": n},
+                    "dynamicExecutorAllocation": {**cfg["dynamicExecutorAllocation"],
+                                                  "maxExecutors": min(cfg["dynamicExecutorAllocation"]["maxExecutors"], n - 1)}}
+        resultado["pools_ajustados"] = {**resultado.get("pools_ajustados", {}), nombre: n}
+        return usuario.call("POST", f"/workspaces/{WS}/spark/pools", {"name": nombre, **ajustado})
+
+
+sin_pool_propio = capacidad_chica
 for nombre, cfg in POOLS.items():
-    if nombre not in pools:
-        pools[nombre] = usuario.call("POST", f"/workspaces/{WS}/spark/pools", {"name": nombre, **cfg})
+    if nombre not in pools and not sin_pool_propio:
+        creado = crear_pool(nombre, cfg)
+        if creado is None:
+            sin_pool_propio = True
+        else:
+            pools[nombre] = creado
+if sin_pool_propio:
+    resultado["pools"] = "capacidad chica: los perfiles usan el Starter Pool"
 for nombre, cfg in ENTORNOS.items():
     if existente(nombre, "Environment"):
         continue
     env_id = crear_item(usuario, nombre, "Environment", SUBCARPETAS["configuracion"])
     base = f"/workspaces/{WS}/environments/{env_id}"
-    usuario.call("PATCH", f"{base}/staging/sparkcompute", {
-        "instancePool": {"name": cfg["pool"], "type": "Workspace"},
-        "driverCores": cfg["cores"], "driverMemory": cfg["memoria"],
-        "executorCores": cfg["cores"], "executorMemory": cfg["memoria"],
-        "dynamicExecutorAllocation": {"enabled": True, "minExecutors": 1, "maxExecutors": cfg["max_executors"]},
-        "runtimeVersion": "1.3"})
+    if sin_pool_propio:
+        # Sin tamanios propios: el Starter Pool usa los que admite la capacidad.
+        usuario.call("PATCH", f"{base}/staging/sparkcompute", {
+            "instancePool": {"name": "Starter Pool", "type": "Workspace"}, "runtimeVersion": "1.3"})
+    else:
+        max_ejecutores = cfg["max_executors"]
+        if cfg["pool"] in pools and pools[cfg["pool"]].get("dynamicExecutorAllocation"):
+            max_ejecutores = min(max_ejecutores, pools[cfg["pool"]]["dynamicExecutorAllocation"].get("maxExecutors") or max_ejecutores)
+        usuario.call("PATCH", f"{base}/staging/sparkcompute", {
+            "instancePool": {"name": cfg["pool"], "type": "Workspace"},
+            "driverCores": cfg["cores"], "driverMemory": cfg["memoria"],
+            "executorCores": cfg["cores"], "executorMemory": cfg["memoria"],
+            "dynamicExecutorAllocation": {"enabled": True, "minExecutors": 1, "maxExecutors": max_ejecutores},
+            "runtimeVersion": "1.3"})
     usuario.call("POST", f"{base}/staging/publish", {})
     for _ in range(120):
         estado = (usuario.call("GET", base).get("properties", {}).get("publishDetails") or {}).get("state", "")
