@@ -54,6 +54,8 @@ export interface DatosTabla {
   campos_claves?: string;
   columna_desempate?: string;
   filtro_destino?: string;
+  /** Solo full: % minimo de filas respecto de Silver (vacio = 50, 0 = sin control). */
+  umbral_caida_volumen?: number | '';
   columna_incremental?: string;
   tipo_incremental?: TipoIncremental | '';
   solape?: number | '';
@@ -230,6 +232,10 @@ export function validarTabla(d: Partial<DatosTabla>, conexionesDev: ConexionResu
   }
   if (d.usar_nolock && d.tipo_origen !== 'SQLSERVER') {
     e.usar_nolock = 'NOLOCK solo aplica a SQL Server.';
+  }
+  if (d.tipo_carga === 'full' && d.umbral_caida_volumen !== '' && d.umbral_caida_volumen !== undefined) {
+    const u = Number(d.umbral_caida_volumen);
+    if (!Number.isInteger(u) || u < 0 || u > 100) e.umbral_caida_volumen = 'Un entero entre 0 y 100.';
   }
   // Carga incremental (multiorigen.md, sección 4)
   if (!vacio(d.columna_incremental)) {

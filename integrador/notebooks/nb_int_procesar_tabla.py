@@ -255,6 +255,16 @@ try:
             filter_expr = (cfg.get("filtro_destino") or "").strip()
             before_df = silver.where(filter_expr) if filter_expr else silver
             metrics["registros_borrados"] = before_df.count()
+            # Caida de volumen: un origen que devuelve una fraccion de lo habitual (vista rota, filtro mal puesto, tabla a
+            # medio cargar) reemplazaria Silver y la reconciliacion daria OK. Se frena antes de escribir.
+            threshold = volume_drop_threshold(cfg)
+            if threshold and metrics["registros_borrados"] and batch_count < metrics["registros_borrados"] * threshold / 100:
+                raise ValueError(
+                    f"CAIDA_VOLUMEN: el lote trae {batch_count} filas y {silver_target} tiene "
+                    f"{metrics['registros_borrados']} ({100 * batch_count / metrics['registros_borrados']:.1f} %, minimo "
+                    f"{threshold} %). Silver no se modifico. Si la baja es correcta, bajar o poner en 0 el umbral de caida "
+                    "de volumen de la tabla en la app y volver a cargar")
+            detail["control_volumen"] = {"filas_silver_antes": metrics["registros_borrados"], "umbral_pct": threshold}
             options = {"replaceWhere": filter_expr} if filter_expr else {}
             w = df_out.select(*all_cols).write.format("delta").mode("overwrite")
             for k, v in options.items():

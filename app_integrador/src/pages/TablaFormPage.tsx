@@ -10,7 +10,7 @@ import {
   TIPOS_ORIGEN_IMPLEMENTADOS,
   TIPOS_ORIGEN_SIN_PROBAR,
 } from '../../rayfin/data/dominios';
-import { Aviso, Boton, Campo, Card, Cargando, claseInput } from '@/components/ui';
+import { Aviso, Boton, Campo, Card, Cargando, claseInput, claseInputSinAncho } from '@/components/ui';
 import { mensajeError } from '@/lib/formato';
 import { useAuth } from '@/hooks/AuthContext';
 import { useEsAdmin } from '@/hooks/useEsAdmin';
@@ -57,6 +57,7 @@ const VACIO: DatosTabla = {
   columna_incremental: '',
   tipo_incremental: '',
   solape: '',
+  umbral_caida_volumen: '',
   perfil_computo: 'medium',
   contenedor: '',
   carpeta: '',
@@ -70,8 +71,8 @@ const VACIO: DatosTabla = {
 
 const ETIQUETA_CONTENEDOR: Partial<Record<DatosTabla['tipo_origen'], string>> = { S3: 'Bucket', SHAREPOINT: 'Sitio' };
 const PLACEHOLDER_CONTENEDOR: Partial<Record<DatosTabla['tipo_origen'], string>> = {
-  S3: 'shellbox-ventas',
-  SHAREPOINT: 'sites/SeguridaddelaInformacinyPlaneamiento',
+  S3: 'mi-bucket',
+  SHAREPOINT: 'sites/MiSitio',
 };
 /** EXCEL solo lo lee la notebook de SharePoint; los Copy de Storage y S3 leen JSON, CSV y Parquet. */
 const formatosDisponibles = (tipo: DatosTabla['tipo_origen']) =>
@@ -309,7 +310,7 @@ export function TablaFormPage() {
             <>
               <Campo
                 etiqueta={ETIQUETA_CONTENEDOR[datos.tipo_origen] ?? 'Contenedor'}
-                ayuda={datos.tipo_origen === 'SHAREPOINT' ? 'Ruta del sitio, por ejemplo sites/SeguridaddelaInformacinyPlaneamiento.' : undefined}
+                ayuda={datos.tipo_origen === 'SHAREPOINT' ? 'Ruta del sitio, por ejemplo sites/MiSitio.' : undefined}
                 error={err('contenedor')}
               >
                 <input
@@ -331,7 +332,7 @@ export function TablaFormPage() {
                   className={claseInput}
                   value={datos.carpeta}
                   onChange={(e) => set('carpeta', e.target.value)}
-                  placeholder={datos.tipo_origen === 'SHAREPOINT' ? 'MONITOREO/02.REPORTES/02.VMS' : 'tickets/*'}
+                  placeholder={datos.tipo_origen === 'SHAREPOINT' ? 'REPORTES/2024' : 'tickets/*'}
                 />
               </Campo>
               <Campo etiqueta="Archivos (opcional)" ayuda="Comodín del nombre. Vacío = todos los archivos de la carpeta.">
@@ -462,18 +463,35 @@ export function TablaFormPage() {
             </Campo>
           )}
           {datos.tipo_carga === 'full' && (
-            <div className="sm:col-span-2">
+            <>
+              <div className="sm:col-span-2">
+                <Campo
+                  etiqueta="Filtro de destino (opcional)"
+                  ayuda="Condición sobre Silver, con los nombres en snake_case. Si está vacío, la carga full reemplaza toda la tabla."
+                >
+                  <input
+                    className={claseInput}
+                    value={datos.filtro_destino}
+                    onChange={(e) => set('filtro_destino', e.target.value)}
+                  />
+                </Campo>
+              </div>
               <Campo
-                etiqueta="Filtro de destino (opcional)"
-                ayuda="Condición sobre Silver, con los nombres en snake_case. Si está vacío, la carga full reemplaza toda la tabla."
+                etiqueta="Caída de volumen (%)"
+                ayuda="La carga falla sin tocar Silver si trae menos de este % de las filas actuales. Vacío: 50; 0: sin control."
+                error={err('umbral_caida_volumen')}
               >
                 <input
-                  className={claseInput}
-                  value={datos.filtro_destino}
-                  onChange={(e) => set('filtro_destino', e.target.value)}
+                  type="number"
+                  min={0}
+                  max={100}
+                  className={`${claseInputSinAncho} w-24`}
+                  value={datos.umbral_caida_volumen ?? ''}
+                  placeholder="50"
+                  onChange={(e) => set('umbral_caida_volumen', e.target.value === '' ? '' : Number(e.target.value))}
                 />
               </Campo>
-            </div>
+            </>
           )}
         </div>
       </Card>

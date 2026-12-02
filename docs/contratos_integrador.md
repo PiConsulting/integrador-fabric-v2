@@ -68,6 +68,7 @@ La metadata la administra la app `app_int_integrador` (SQL Database replicada en
 | `campos_claves` | string (CSV) | Sí si `merge` | Columnas que identifican la fila, con los nombres del origen. Una clave nula hace fallar la carga (D20) |
 | `columna_desempate` | string | No | Solo `merge`. Ante claves repetidas con valores distintos se conserva la fila con el mayor valor (D21) |
 | `filtro_destino` | string | No | Solo `full` por ventana: condición de `replaceWhere` en Silver, con nombres snake_case |
+| `umbral_caida_volumen` | int 0–100 | No | Solo `full`: % mínimo de filas, respecto de las que hay en Silver (o en la ventana de `filtro_destino`), que debe traer el lote para reemplazar Silver. Vacío = 50; 0 = sin control (D26) |
 | `columna_incremental`, `tipo_incremental`, `solape` | string / `fecha`·`numero` / int ≥ 0 | No | Marca de agua (multiorigen.md, sección 4). Requiere `merge`. En archivos, `columna_incremental = $modificacion_archivo` y tipo `fecha` |
 | `perfil_computo` | string | Sí | `small`, `medium` (por defecto) o `large` → environment `env_int_<perfil>` |
 | `activo_dev` | boolean | Sí | Si es `false`, el orquestador de DEV la ignora. En PROD manda `HabilitacionProd` |
@@ -195,7 +196,7 @@ El orquestador programado procesa las tablas con horario entre `hora_desde` y `h
 | `registros_leidos` | long | BRONZE: filas que informa el extractor. SILVER: filas del lote leídas de Bronze |
 | `registros_insertados`, `registros_actualizados`, `registros_borrados` | long | Borrados: filas reemplazadas en una carga full |
 | `registros_escritos` | long | BRONZE: filas agregadas. SILVER: insertados + actualizados |
-| `codigo_error` | string | Código explícito (`ORQUESTACION`, `MANTENIMIENTO`) o categoría derivada del mensaje: `TIMEOUT`, `DATOS`, `SCHEMA_MISMATCH`, `PERMISOS`, `CONN_ERROR`, `OTRO` |
+| `codigo_error` | string | Código explícito (`ORQUESTACION`, `MANTENIMIENTO`) o categoría derivada del mensaje: `CAIDA_VOLUMEN`, `TIMEOUT`, `DATOS`, `SCHEMA_MISMATCH`, `PERMISOS`, `CONN_ERROR`, `OTRO` |
 | `mensaje_error` | string | Hasta 4000 caracteres, **resumido**: sin las líneas del stack de Java y con la causa raíz primero («Causa raiz: …»). Sin secretos |
 | `detalle` | string (JSON) | Ver 3.4 |
 | `registrado_en` | timestamp (UTC−3) | Momento de escritura |
@@ -443,6 +444,7 @@ La configuración **la administra la app `app_int_integrador`** (Fabric App). Di
 | D23 | Idioma del código | Identificadores y parámetros de notebooks en inglés; contratos de datos y parámetros de pipelines en español | **Vigente** |
 | D24 | SharePoint | Notebook con Microsoft Graph y service principal en Key Vault (el conector de Fabric exige certificado o identidad del workspace) | **Vigente** |
 | D25 | Cargas superpuestas | Se omiten las tablas que otra orquestación en curso está cargando (AVISO `tablas_omitidas`, no es error); D06 se controla al escribir Silver | **Vigente** |
+| D26 | Caída de volumen en cargas full | Si el lote trae menos del `umbral_caida_volumen` % (50 por defecto) de las filas que reemplaza, la carga falla con `CAIDA_VOLUMEN` **antes de escribir Silver** (Bronze queda con el lote). Evita que una vista rota o un filtro mal puesto vacíe Silver con la reconciliación en OK. Con 0 no se controla; si Silver está vacía, tampoco. El conteo y el umbral quedan en `detalle.control_volumen` | **Vigente** |
 | — | Extracción incremental | Marca de agua y solape: [multiorigen.md](./multiorigen.md), sección 4 | **Vigente** |
 | — | Multi-origen | Diseño y estado en [multiorigen.md](./multiorigen.md) | **Vigente** |
 | — | Identidades de ejecución | Pipelines y programaciones del service principal; notebooks con la identidad del workspace: [multiorigen.md](./multiorigen.md), sección 14 | **Vigente** |

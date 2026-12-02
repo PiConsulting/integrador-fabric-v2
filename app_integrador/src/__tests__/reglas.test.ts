@@ -117,6 +117,14 @@ describe('validarTabla', () => {
     expect(validarTabla({ ...base, tipo_origen: 'SAPBW', usar_nolock: true }, conexiones)).toHaveProperty('usar_nolock');
     expect(validarTabla({ ...base, tabla: 'erp.dim_clientes' }, conexiones)).toHaveProperty('tabla');
   });
+
+  it('valida el umbral de caída de volumen solo en cargas full', () => {
+    const full = { ...base, tipo_carga: 'full' as const };
+    expect(validarTabla({ ...full, umbral_caida_volumen: 0 }, conexiones)).toEqual({});
+    expect(validarTabla({ ...full, umbral_caida_volumen: '' }, conexiones)).toEqual({});
+    expect(validarTabla({ ...full, umbral_caida_volumen: 101 }, conexiones)).toHaveProperty('umbral_caida_volumen');
+    expect(validarTabla({ ...full, umbral_caida_volumen: 12.5 }, conexiones)).toHaveProperty('umbral_caida_volumen');
+  });
 });
 
 describe('claveTabla', () => {
@@ -254,8 +262,8 @@ describe('SharePoint (archivos por notebook)', () => {
     base: '',
     esquema: '',
     tabla: '',
-    contenedor: 'sites/SeguridaddelaInformacinyPlaneamiento',
-    carpeta: 'MONITOREO/02.REPORTES/02.VMS',
+    contenedor: 'sites/MiSitio',
+    carpeta: 'REPORTES/VMS',
     patron_archivo: '*.xlsx',
     formato: 'EXCEL',
     con_encabezado: true,

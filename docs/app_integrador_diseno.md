@@ -44,7 +44,7 @@ Fabric Apps no admite claves compuestas: cada entidad tiene un `id` (uuid) y la 
 |---|---|---|
 | `Conexion` | `nombre_conexion`, `ambiente` (`DEV`/`PROD`), `id_conexion_fabric` (opcional), `tipo_origen`, `kv_url`, `secreto_client_id`, `secreto_client_secret`, `secreto_tenant` (solo nombres, para SharePoint), `descripcion`, `activo`, auditoría | `clave = nombre_conexion\|ambiente` |
 | `SistemaOrigen` | `abreviatura` (snake_case), `nombre`, `descripcion`, `activo`, auditoría | `abreviatura` |
-| `TablaIngesta` | `nombre`, `proyecto`, `origen`, `unidad_aplicativa` (informativo), `nombre_destino`, `tipo_origen`, `conector`, `tipo_carga`, `campos_claves`, `columna_desempate`, `filtro_destino`, `columna_incremental`, `tipo_incremental`, `solape`, `perfil_computo`, `activo_dev`, `owner_id`, auditoría | `clave = origen\|nombre` |
+| `TablaIngesta` | `nombre`, `proyecto`, `origen`, `unidad_aplicativa` (informativo), `nombre_destino`, `tipo_origen`, `conector`, `tipo_carga`, `campos_claves`, `columna_desempate`, `filtro_destino`, `umbral_caida_volumen`, `columna_incremental`, `tipo_incremental`, `solape`, `perfil_computo`, `activo_dev`, `owner_id`, auditoría | `clave = origen\|nombre` |
 | `OrigenBaseDatos` | `tabla_id`, `base`, `esquema`, `tabla`, `filtro_origen`, `usar_nolock`, `owner_id` | `tabla_id` (1:1) |
 | `OrigenArchivo` | `tabla_id`, `contenedor`, `carpeta`, `patron_archivo`, `formato`, `delimitador`, `con_encabezado`, `hoja_excel`, `coleccion_json`, `owner_id` | `tabla_id` (1:1) |
 | `HabilitacionProd` | `tabla_id`, `activo`, `habilitado_por`, `habilitado_en`, `comentario` | `tabla_id` |

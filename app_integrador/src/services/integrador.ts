@@ -231,7 +231,7 @@ export interface Tabla extends DatosTabla {
 const CAMPOS_TABLA = [
   'id', 'nombre', 'proyecto', 'origen', 'unidad_aplicativa', 'nombre_destino', 'tipo_origen', 'conector',
   'tipo_carga', 'campos_claves', 'columna_desempate', 'filtro_destino', 'columna_incremental', 'tipo_incremental',
-  'solape', 'perfil_computo', 'activo_dev', 'owner_id', 'creado_por', 'creado_en',
+  'solape', 'umbral_caida_volumen', 'perfil_computo', 'activo_dev', 'owner_id', 'creado_por', 'creado_en',
   'modificado_por', 'modificado_en',
 ] as const;
 
@@ -258,6 +258,8 @@ function aTabla(f: Record<string, unknown>, o?: FilaOrigenBD, a?: FilaOrigenArch
   return {
     ...(f as unknown as Tabla),
     solape: f.solape === null || f.solape === undefined ? '' : Number(f.solape),
+    umbral_caida_volumen:
+      f.umbral_caida_volumen === null || f.umbral_caida_volumen === undefined ? '' : Number(f.umbral_caida_volumen),
     tipo_incremental: (f.tipo_incremental as Tabla['tipo_incremental']) ?? '',
     columna_desempate: (f.columna_desempate as string | null) ?? '',
     activo_dev: comoBool(f.activo_dev),
@@ -336,6 +338,10 @@ export async function guardarTabla(datos: DatosTabla, id?: string, idOrigen?: st
     campos_claves: opcional(datos.campos_claves),
     columna_desempate: datos.tipo_carga === 'merge' ? opcional(datos.columna_desempate) : undefined,
     filtro_destino: opcional(datos.filtro_destino),
+    umbral_caida_volumen:
+      datos.tipo_carga === 'full' && datos.umbral_caida_volumen !== '' && datos.umbral_caida_volumen !== undefined
+        ? Number(datos.umbral_caida_volumen)
+        : undefined,
     columna_incremental: incremental,
     tipo_incremental: incremental && datos.tipo_incremental ? datos.tipo_incremental : undefined,
     solape: incremental && datos.solape !== '' && datos.solape !== undefined ? Number(datos.solape) : undefined,

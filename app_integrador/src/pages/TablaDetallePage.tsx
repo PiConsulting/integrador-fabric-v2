@@ -170,6 +170,13 @@ export function TablaDetallePage() {
                   {tabla.filtro_destino || 'toda la tabla'}
                 </Dato>
               )}
+              {tabla.tipo_carga === 'full' && (
+                <Dato etiqueta="Caída de volumen">
+                  {tabla.umbral_caida_volumen === 0
+                    ? 'Sin control'
+                    : `Falla si trae < ${tabla.umbral_caida_volumen === '' || tabla.umbral_caida_volumen === undefined ? 50 : tabla.umbral_caida_volumen} % de Silver`}
+                </Dato>
+              )}
               {tabla.tipo_origen === 'SQLSERVER' && <Dato etiqueta="NOLOCK">{tabla.usar_nolock ? 'Sí' : 'No'}</Dato>}
               <Dato etiqueta="Incremental" mono>
                 {esIncrementalArchivo(tabla)

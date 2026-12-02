@@ -48,6 +48,11 @@ export class TablaIngesta {
   /** Solo merge: si una clave llega repetida con valores distintos, se conserva la fila con el mayor valor de esta columna. */
   @text({ optional: true, max: 128 }) columna_desempate?: string;
   @text({ optional: true, max: 2000 }) filtro_destino?: string;
+  /**
+   * Solo carga full: % minimo de filas, respecto de lo que hay en Silver, que debe traer una carga para reemplazar
+   * Silver (control de caida de volumen). Vacio = 50; 0 = sin control.
+   */
+  @int({ optional: true, min: 0, max: 100 }) umbral_caida_volumen?: number;
   /** Carga incremental: si se indica, el integrador trae solo lo nuevo desde la última carga OK. */
   @text({ optional: true, max: 128 }) columna_incremental?: string;
   @set({ optional: true }, ...TIPOS_INCREMENTAL) tipo_incremental?: TipoIncremental;

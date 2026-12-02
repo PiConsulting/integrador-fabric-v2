@@ -518,6 +518,16 @@ def source_filter_problem(text):
     return None
 
 
+DEFAULT_VOLUME_DROP_PCT = 50
+
+
+def volume_drop_threshold(cfg):
+    """% minimo de filas (respecto de Silver) que debe traer una carga full para reemplazar Silver. 0 = sin control.
+    Sin valor en la tabla, DEFAULT_VOLUME_DROP_PCT."""
+    value = cfg.get("umbral_caida_volumen")
+    return DEFAULT_VOLUME_DROP_PCT if value is None else int(value)
+
+
 def validate_table_config(cfg, connections):
     """Devuelve la lista de errores de una fila de metadata. Lista vacia = valida."""
     errors = []
@@ -556,6 +566,9 @@ def validate_table_config(cfg, connections):
         errors.append(f"'{FILE_MODIFIED_COLUMN}' solo aplica a origenes de archivos")
     if cfg.get("perfil_computo") and cfg["perfil_computo"] not in COMPUTE_PROFILES:
         errors.append(f"perfil_computo '{cfg['perfil_computo']}' no es valido {sorted(COMPUTE_PROFILES)}")
+    umbral = cfg.get("umbral_caida_volumen")
+    if umbral is not None and not (0 <= int(umbral) <= 100):
+        errors.append("umbral_caida_volumen debe estar entre 0 y 100")
     if (cfg.get("columna_incremental") or "").strip():
         if cfg.get("tipo_incremental") not in INCREMENTAL_TYPES:
             errors.append("tipo_incremental debe ser 'fecha' o 'numero' si hay columna_incremental")
@@ -648,6 +661,8 @@ def summarize_error(message, limit=4000):
 
 def categorize_error(message):
     m = (message or "").lower()
+    if "caida_volumen" in m:
+        return "CAIDA_VOLUMEN"
     if "timeout" in m or "timed out" in m:
         return "TIMEOUT"
     if "ancient_datetime" in m or "rebase" in m:
