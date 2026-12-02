@@ -28,15 +28,15 @@ Instalación, marca configurable por empresa y comandos: [README de la app](./ap
 
 ## Instalación
 
-Un solo comando instala o actualiza el integrador y su app en un workspace de Fabric:
+Un solo comando instala o actualiza el integrador y su app en un workspace de Fabric. Solo hace falta [Node.js](https://nodejs.org) 20 o más; no hace falta clonar el repositorio:
 
 ```bash
-npm install
-npm run instalar -- <nombre-instalacion>          # pregunta los datos la primera vez y los guarda
-npm run instalar -- <nombre-instalacion> --plan   # solo muestra lo que haría
+npx -y github:PiConsulting/integrador-fabric-v2
 ```
 
-**Requisitos:** Node.js 20 o más y un usuario con rol Admin en el workspace (usa la sesión de `az login` o abre el navegador). Antes, un administrador tiene que preparar lo que requiere permisos que el instalador no debe tener:
+Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después un formulario con desplegables para el workspace, los lakehouses y las conexiones, el plan para revisar y el progreso de la instalación. Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.2.0`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
+
+**Requisitos:** un usuario con rol Admin en el workspace. Antes, un administrador tiene que preparar lo que requiere permisos que el instalador no debe tener:
 
 - el **service principal** que publica y ejecuta los pipelines, con sus secretos en un Key Vault (el usuario que instala los lee);
 - las **conexiones** de Fabric: una `FabricDataPipelines` y una `Notebook`, ambas con la identidad del workspace, y las de los orígenes. El SP necesita permiso *User* en todas;
@@ -53,7 +53,7 @@ npm run instalar -- <nombre-instalacion> --plan   # solo muestra lo que haría
 
 **Nombre de la app:** si se borra una app, Fabric reserva su nombre por un tiempo y un despliegue con el mismo nombre falla con *409 Conflict*. Esperar o elegir otro nombre (`app.nombre_item`).
 
-La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` (no se versiona). Para actualizar, se corre el mismo comando con una versión nueva del paquete. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
+La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` si se corre desde un clon, o en `~/.integrador-fabric/instalaciones/` con `npx` (no se versiona). Para actualizar, se corre el mismo comando y se elige la instalación. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
 
 **Paso a paso, requisitos previos detallados, instalación con DEV y PROD, conflictos y actualización:** [docs/instalacion.md](./docs/instalacion.md).
 

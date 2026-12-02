@@ -1,0 +1,392 @@
+/**
+ * Logica del instalador, compartida por el formulario (ui.mjs) y la consola (instalar.mjs).
+ * Todo lo que informa pasa por ctx.log (texto) y ctx.etapa (titulo de etapa), para mostrarlo en cualquiera de los dos.
+ */
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { AzureCliCredential, InteractiveBrowserCredential } from '@azure/identity';
+
+import { Fabric, definicionNotebook, definicionPipeline } from './fabric.mjs';
+
+export const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const APP_FUENTE = join(RAIZ, 'app_integrador');
+export const VERSION = readFileSync(join(RAIZ, 'VERSION'), 'utf8').trim();
+const REPO = 'https://github.com/PiConsulting/integrador-fabric-v2';
+const SUB = { despliegue: '00_despliegue', app: '06_app' };
+export const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const NOMBRE_INSTALACION = /^[a-z0-9][a-z0-9_-]*$/;
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+const KV_URL = /^https:\/\/[a-z0-9-]+\.vault\.azure\.net\/?$/i;
+const SECRETO = /^[0-9a-zA-Z-]{1,127}$/;
+const COLOR = /^#[0-9a-f]{6}$/i;
+
+/** Valores por defecto de una instalacion nueva. */
+export const POR_DEFECTO = {
+  carpeta: 'Integrador', ambiente: 'PROD', lh_bronze: 'lh_bronze', lh_silver: 'lh_silver', lh_control: 'lh_int_control',
+  schema_staging: 'stg', conexion_pipelines: '', conexion_notebook: '', sp_kv_url: '', sp_secreto_client_id: '',
+  sp_secreto_client_secret: '', sp_secreto_tenant: '', hora_mantenimiento: '00:00',
+  zona_horaria: 'America/Argentina/Buenos_Aires', zona_horaria_fabric: 'Argentina Standard Time',
+  app: { instalar: 's', nombre_item: 'app_int_integrador', admins: '', workspace_otro_ambiente: '', marca: {} },
+  app_externa: { workspace_id: '', nombre_item: 'app_int_integrador' },
+};
+
+// ---------------------------------------------------------------- Configuraciones guardadas
+
+/**
+ * Donde se guardan las instalaciones: dentro del repo si se corre desde un clon (instalaciones/, no se versiona);
+ * si se corre con npx desde GitHub, en la carpeta del usuario. INT_INSTALACIONES lo fuerza.
+ */
+export function dirInstalaciones() {
+  if (process.env.INT_INSTALACIONES) return resolve(process.env.INT_INSTALACIONES);
+  return existsSync(join(RAIZ, '.git')) ? join(RAIZ, 'instalaciones') : join(homedir(), '.integrador-fabric', 'instalaciones');
+}
+
+export const dirInstalacion = (nombre) => join(dirInstalaciones(), nombre);
+const archivoConfig = (nombre) => join(dirInstalacion(nombre), 'instalacion.json');
+
+export function listarInstalaciones() {
+  const dir = dirInstalaciones();
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(archivoConfig(d.name)))
+    .map((d) => d.name)
+    .sort();
+}
+
+export function leerConfig(nombre) {
+  const ruta = archivoConfig(nombre);
+  return existsSync(ruta) ? JSON.parse(readFileSync(ruta, 'utf8')) : null;
+}
+
+export function guardarConfig(nombre, cfg) {
+  mkdirSync(dirInstalacion(nombre), { recursive: true });
+  writeFileSync(archivoConfig(nombre), `${JSON.stringify(cfg, null, 2)}\n`);
+}
+
+/** Errores de una configuracion, por campo (claves con punto para los anidados). Vacio = valida. */
+export function validarConfig(cfg) {
+  const e = {};
+  const req = (k, v, msg) => { if (!v) e[k] = msg; };
+  if (!GUID.test(cfg.workspace_id ?? '')) e.workspace_id = 'Elegí el workspace donde se instala.';
+  if (!['DEV', 'PROD'].includes(cfg.ambiente)) e.ambiente = 'DEV o PROD.';
+  for (const k of ['lh_bronze', 'lh_silver', 'lh_control']) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,255}$/.test(cfg[k] ?? '')) e[k] = 'Letras, números y _; empieza con letra.';
+  }
+  if (!/^[a-z][a-z0-9_]*$/.test(cfg.schema_staging ?? '')) e.schema_staging = 'Minúsculas, números y _.';
+  req('conexion_pipelines', cfg.conexion_pipelines, 'Elegí la conexión FabricDataPipelines.');
+  if (cfg.sp_kv_url || cfg.sp_secreto_client_id || cfg.sp_secreto_client_secret) {
+    if (!KV_URL.test(cfg.sp_kv_url ?? '')) e.sp_kv_url = 'URL del Key Vault, por ejemplo https://mi-kv.vault.azure.net/.';
+    if (!SECRETO.test(cfg.sp_secreto_client_id ?? '')) e.sp_secreto_client_id = 'Nombre del secreto (letras, números y guiones).';
+    if (!SECRETO.test(cfg.sp_secreto_client_secret ?? '')) e.sp_secreto_client_secret = 'Nombre del secreto (letras, números y guiones).';
+  }
+  if (cfg.sp_secreto_tenant && !SECRETO.test(cfg.sp_secreto_tenant)) e.sp_secreto_tenant = 'Nombre del secreto (letras, números y guiones).';
+  if (cfg.hora_mantenimiento && !HORA.test(cfg.hora_mantenimiento)) e.hora_mantenimiento = 'Formato HH:mm.';
+  if (cfg.app?.instalar === 's') {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,100}$/.test(cfg.app.nombre_item ?? '')) e['app.nombre_item'] = 'Letras, números y _.';
+    const admins = (cfg.app.admins ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    if (!admins.length || admins.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) {
+      e['app.admins'] = 'Uno o más emails separados por coma.';
+    }
+    if (cfg.app.workspace_otro_ambiente && !GUID.test(cfg.app.workspace_otro_ambiente)) e['app.workspace_otro_ambiente'] = 'Workspace inválido.';
+    for (const k of ['color_primario', 'color_acento', 'color_texto']) {
+      const v = cfg.app.marca?.[k];
+      if (v && !COLOR.test(v)) e[`app.marca.${k}`] = 'Color #rrggbb.';
+    }
+  } else if (cfg.app_externa?.workspace_id && !GUID.test(cfg.app_externa.workspace_id)) {
+    e['app_externa.workspace_id'] = 'Workspace inválido.';
+  }
+  return e;
+}
+
+// ---------------------------------------------------------------- Sesion
+
+/**
+ * Inicia sesion: primero con Azure CLI (az login) si hay sesion; si no, o si se pide otra cuenta, con el navegador.
+ * Devuelve { token, claims } (token es una funcion que renueva el token de la API de Fabric).
+ */
+export async function iniciarSesion({ interactivo = false, tenant } = {}) {
+  const alcance = 'https://api.fabric.microsoft.com/.default';
+  const opciones = tenant ? { tenantId: tenant } : {};
+  let credencial = interactivo ? null : new AzureCliCredential(opciones);
+  let t;
+  if (credencial) {
+    try {
+      t = (await credencial.getToken(alcance)).token;
+    } catch {
+      credencial = null;
+    }
+  }
+  if (!credencial) {
+    credencial = new InteractiveBrowserCredential({ tenantId: tenant || 'organizations' });
+    t = (await credencial.getToken(alcance)).token;
+  }
+  const claims = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
+  return {
+    token: async () => (await credencial.getToken(alcance)).token,
+    claims,
+    usuario: claims.upn ?? claims.unique_name ?? claims.email ?? claims.oid,
+    tenant: claims.tid,
+  };
+}
+
+// ---------------------------------------------------------------- Integrador (nb_int_deploy)
+
+const PARAMETROS_DEPLOY = ['modo', 'paquete', 'ambiente', 'carpeta', 'lh_bronze', 'lh_silver', 'lh_control',
+  'schema_staging', 'zona_horaria', 'zona_horaria_fabric', 'conexion_pipelines', 'conexion_notebook', 'sp_kv_url',
+  'sp_secreto_client_id', 'sp_secreto_client_secret', 'sp_secreto_tenant', 'app_workspace_id', 'app_base_datos_id',
+  'hora_mantenimiento', 'prueba', 'permitir_staging_con_tablas'];
+
+/** Zip del release de esta version; si no existe, la rama main. */
+export async function paquete(log = () => {}) {
+  const tag = `${REPO}/archive/refs/tags/v${VERSION}.zip`;
+  const r = await fetch(tag, { method: 'HEAD', redirect: 'follow' });
+  if (r.ok) return tag;
+  log(`No existe el release v${VERSION}: se usa la rama main del repo.`);
+  return `${REPO}/archive/refs/heads/main.zip`;
+}
+
+/** Sube nb_int_deploy y el pipeline que la envuelve (para leer su resultado). Devuelve el id del pipeline. */
+async function prepararDespliegue(fabric, cfg) {
+  const ws = cfg.workspace_id;
+  const carpeta = await fabric.carpeta(ws, [cfg.carpeta, SUB.despliegue].filter(Boolean).join('/'));
+  const nb = await fabric.crearOActualizar(ws, 'nb_int_deploy', 'Notebook', carpeta,
+    definicionNotebook(join(RAIZ, 'integrador', 'despliegue', 'nb_int_deploy.py')));
+  const pl = {
+    properties: {
+      description: 'Ejecuta nb_int_deploy (lo usa el instalador para leer el plan y el resultado).',
+      activities: [{
+        name: 'Desplegar', type: 'TridentNotebook', dependsOn: [], policy: { timeout: '0.03:00:00', retry: 0 },
+        typeProperties: {
+          notebookId: nb, workspaceId: ws,
+          parameters: Object.fromEntries(PARAMETROS_DEPLOY.map((p) => [p, {
+            value: { value: `@pipeline().parameters.${p}`, type: 'Expression' }, type: 'string' }])),
+        },
+      }],
+      parameters: Object.fromEntries(PARAMETROS_DEPLOY.map((p) => [p, { type: 'string', defaultValue: '' }])),
+    },
+  };
+  return fabric.crearOActualizar(ws, 'pl_int_deploy', 'DataPipeline', carpeta, definicionPipeline(pl));
+}
+
+async function correrDeploy(fabric, cfg, plId, modo, extra = {}) {
+  const parametros = {
+    ...Object.fromEntries(PARAMETROS_DEPLOY.map((p) => [p, String(cfg[p] ?? '')])),
+    modo, paquete: cfg.paquete, prueba: '0', permitir_staging_con_tablas: cfg.permitir_staging_con_tablas ?? '0', ...extra,
+  };
+  const job = await fabric.correrJob(cfg.workspace_id, plId, 'Pipeline', parametros);
+  const actividades = (await fabric.call('POST',
+    `/workspaces/${cfg.workspace_id}/datapipelines/pipelineruns/${job.id}/queryactivityruns`,
+    { filters: [], lastUpdatedAfter: '2020-01-01T00:00:00Z', lastUpdatedBefore: '2100-01-01T00:00:00Z' })).value ?? [];
+  const salida = actividades.map((a) => a.output?.result?.exitValue).find(Boolean);
+  if (salida) return JSON.parse(salida);
+  const error = actividades.map((a) => a.error?.message).find(Boolean) ?? job.failureReason?.message ?? job.status;
+  throw new Error(`nb_int_deploy fallo: ${String(error).slice(0, 2000)}`);
+}
+
+// ---------------------------------------------------------------- App (Rayfin)
+
+const EXCLUIR = ['node_modules', 'dist', '.temp', '.env.local', 'tsconfig.tsbuildinfo', '.deployments.json',
+  'marca.generated.ts', 'marca.generated.json', 'admins.config.ts'];
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+/** Corre un comando y pasa su salida, linea por linea, a log. */
+function ejecutar(comando, cwd, log, env = {}) {
+  return new Promise((ok, mal) => {
+    const p = spawn(comando, { cwd, shell: true, env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    let resto = '';
+    const linea = (buf) => {
+      const partes = (resto + buf.toString()).split(/\r?\n/);
+      resto = partes.pop();
+      for (const l of partes) if (l.replace(ANSI, '').trim()) log(l.replace(ANSI, ''), 'detalle');
+    };
+    p.stdout.on('data', linea);
+    p.stderr.on('data', linea);
+    p.on('error', mal);
+    p.on('close', (codigo) => {
+      if (resto.trim()) log(resto.replace(ANSI, ''), 'detalle');
+      if (codigo === 0) ok();
+      else mal(new Error(`Fallo: ${comando} (en ${relative(RAIZ, cwd) || '.'})`));
+    });
+  });
+}
+
+async function prepararCopiaApp(dir, log) {
+  for (const d of [APP_FUENTE, join(APP_FUENTE, 'rayfin', 'functions')]) {
+    if (!existsSync(join(d, 'node_modules'))) {
+      log(`Instalando las dependencias de la app en ${relative(RAIZ, d)} (solo la primera vez, unos minutos)...`);
+      await ejecutar('npm ci --no-audit --no-fund', d, log);
+    }
+  }
+  const destino = join(dir, 'app');
+  cpSync(APP_FUENTE, destino, {
+    recursive: true,
+    filter: (src) => {
+      const rel = relative(APP_FUENTE, src).replace(/\\/g, '/');
+      const base = rel.split('/').at(-1);
+      if (EXCLUIR.includes(base) || rel === 'public/marca' || rel.startsWith('rayfin/functions/dist')) return false;
+      return !/^rayfin\/\.env/.test(rel);
+    },
+  });
+  for (const rel of ['node_modules', 'rayfin/functions/node_modules']) {
+    const enlace = join(destino, rel);
+    if (!existsSync(enlace)) symlinkSync(join(APP_FUENTE, rel), enlace, 'junction');
+  }
+  return destino;
+}
+
+function escribirEnvApp(destino, valores) {
+  const ruta = join(destino, 'rayfin', '.env');
+  const lineas = existsSync(ruta) ? readFileSync(ruta, 'utf8').split(/\r?\n/).filter((l) => l && !/^INT_/.test(l)) : [];
+  for (const [k, v] of Object.entries(valores)) if (v) lineas.push(`${k}=${v}`);
+  writeFileSync(ruta, `${lineas.join('\n')}\n`);
+}
+
+async function desplegarApp(ctx, token, tenant) {
+  const { fabric, cfg, log } = ctx;
+  const ws = cfg.workspace_id;
+  const app = cfg.app;
+  const dir = dirInstalacion(ctx.nombre);
+  const absoluta = (ruta) => (!ruta ? '' : isAbsolute(ruta) ? ruta : resolve(dir, ruta));
+  const endpointLog = async (workspace) => {
+    const lh = (await fabric.lista(`/workspaces/${workspace}/items?type=Lakehouse`)).find((i) => i.displayName === cfg.lh_control);
+    if (!lh) throw new Error(`No se encontro ${cfg.lh_control} en el workspace ${workspace}`);
+    const id = (await fabric.call('GET', `/workspaces/${workspace}/lakehouses/${lh.id}`)).properties?.sqlEndpointProperties?.id;
+    if (!id) throw new Error(`${cfg.lh_control} todavia no tiene SQL endpoint: reintentar en unos minutos`);
+    return id;
+  };
+  // Monitoreo lee el log de DEV y de PROD; sin el otro workspace, los dos conectores apuntan a este.
+  let otro = app.workspace_otro_ambiente || ws;
+  let endpointOtro = null;
+  if (otro !== ws) {
+    try {
+      endpointOtro = await endpointLog(otro);
+    } catch (e) {
+      ctx.aviso(`No se puede leer el log del otro ambiente (${e.message}). Monitoreo muestra solo este; volver a `
+        + 'correr el instalador cuando el otro ambiente este instalado.');
+      otro = ws;
+    }
+  }
+  const logs = {
+    [cfg.ambiente]: { ws, endpoint: await endpointLog(ws) },
+    [cfg.ambiente === 'PROD' ? 'DEV' : 'PROD']: { ws: otro, endpoint: endpointOtro },
+  };
+  for (const l of Object.values(logs)) l.endpoint ??= logs[cfg.ambiente].endpoint;
+
+  const destino = await prepararCopiaApp(dir, log);
+  const registro = join(destino, 'rayfin', '.deployments.json');
+  const urlActual = () => {
+    if (!existsSync(registro)) return '';
+    const d = JSON.parse(readFileSync(registro, 'utf8')).deployments ?? {};
+    return Object.values(d).find((x) => x.fabricWorkspaceId === ws && x.hostingUrl)?.hostingUrl ?? '';
+  };
+  const m = app.marca ?? {};
+  const desplegar = async () => {
+    escribirEnvApp(destino, {
+      INT_ADMIN_EMAILS: app.admins, INT_APP_URL: urlActual(),
+      INT_LOG_DEV_WORKSPACE_ID: logs.DEV.ws, INT_LOG_DEV_SQL_ENDPOINT_ID: logs.DEV.endpoint,
+      INT_LOG_PROD_WORKSPACE_ID: logs.PROD.ws, INT_LOG_PROD_SQL_ENDPOINT_ID: logs.PROD.endpoint,
+      INT_MARCA_NOMBRE: m.nombre, INT_MARCA_LOGO: absoluta(m.logo), INT_MARCA_ICONO: absoluta(m.icono),
+      INT_MARCA_COLOR_PRIMARIO: m.color_primario, INT_MARCA_COLOR_ACENTO: m.color_acento,
+      INT_MARCA_COLOR_TEXTO: m.color_texto, INT_MARCA_FUENTE: m.fuente,
+    });
+    await ejecutar('node scripts/configurar-instalacion.mjs', destino, log);
+    try {
+      await ejecutar(`npx rayfin up --workspace-id ${ws} --item-name ${app.nombre_item} --yes`, destino, log,
+        { RAYFIN_TOKEN: await token(), RAYFIN_TENANT_ID: tenant, RAYFIN_WORKSPACE_ID: ws });
+    } catch (e) {
+      throw new Error(`${e.message}. Si el error es 409 Conflict: Fabric todavia reserva el nombre ${app.nombre_item} `
+        + 'de una app borrada hace poco. Esperar o usar otro nombre para la app.');
+    }
+  };
+  const antes = urlActual();
+  log('Desplegando la app...');
+  await desplegar();
+  // La primera vez la URL de la app recien se conoce despues de desplegar, y el login la necesita.
+  if (urlActual() && urlActual() !== antes) {
+    log('Segundo despliegue con la URL de la app (la necesita el login)…');
+    await desplegar();
+  }
+
+  // La app va a su subcarpeta (rayfin up no permite elegirla). Se mueve el item principal (AppBackend): la base de
+  // datos, la API GraphQL y las funciones son hijos y se mueven con el.
+  const carpeta = await fabric.carpeta(ws, [cfg.carpeta, SUB.app].filter(Boolean).join('/'));
+  const items = await fabric.lista(`/workspaces/${ws}/items`);
+  const principal = items.find((i) => i.displayName === app.nombre_item && i.type === 'AppBackend');
+  if (principal && principal.folderId !== carpeta) {
+    await fabric.call('POST', `/workspaces/${ws}/items/${principal.id}/move`, { targetFolderId: carpeta })
+      .catch((e) => ctx.aviso(`No se pudo mover la app a ${SUB.app}: ${e.message.slice(0, 200)}`));
+  }
+  const base = items.find((i) => i.displayName === app.nombre_item && i.type === 'SQLDatabase');
+  if (!base) throw new Error(`No se encontro la base de datos ${app.nombre_item} de la app`);
+  return { url: urlActual(), baseDatosId: base.id };
+}
+
+/** Base de datos de la app instalada en otro workspace (la de PROD, para un integrador de DEV). */
+async function enlaceAppExterna(fabric, externa) {
+  const nombreItem = externa.nombre_item || 'app_int_integrador';
+  const bases = await fabric.lista(`/workspaces/${externa.workspace_id}/items?type=SQLDatabase`);
+  const base = bases.find((i) => i.displayName === nombreItem);
+  if (!base) {
+    throw new Error(`No se encontro la base de datos de la app ${nombreItem} en el workspace ${externa.workspace_id}: `
+      + 'instalar primero el ambiente que lleva la app');
+  }
+  return { app_workspace_id: externa.workspace_id, app_base_datos_id: base.id };
+}
+
+// ---------------------------------------------------------------- Flujo
+
+/**
+ * ctx: { nombre, cfg, sesion, log(texto, tipo?), etapa(titulo), aviso(texto) }. Agrega ctx.fabric.
+ * Sube nb_int_deploy, la corre en modo plan y devuelve { plId, plan } (plan.estado PLAN o CONFLICTOS).
+ */
+export async function planificar(ctx) {
+  ctx.fabric ??= new Fabric(ctx.sesion.token);
+  // El zip no se guarda en la configuracion: cada version del instalador usa su release.
+  ctx.paquete = ctx.cfg.paquete || (await paquete(ctx.log));
+  ctx.etapa('Plan');
+  ctx.log('Subiendo nb_int_deploy al workspace...');
+  const plId = await prepararDespliegue(ctx.fabric, ctx.cfg);
+  ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
+  const plan = await correrDeploy(ctx.fabric, ctx.cfg, plId, 'plan', { paquete: ctx.paquete });
+  return { plId, plan };
+}
+
+/**
+ * Aplica el plan, despliega la app y la enlaza. opciones: { sinApp, prueba } (prueba: correr el mantenimiento en
+ * simulacion; por defecto, solo en la primera instalacion). Devuelve el resumen.
+ */
+export async function aplicar(ctx, plId, { sinApp = false, prueba } = {}) {
+  const { cfg, fabric } = ctx;
+  const avisos = [];
+  const aviso = ctx.aviso;
+  ctx.aviso = (t) => { avisos.push(t); aviso(t); };
+  const conPrueba = prueba ?? !cfg.app_base_datos_id;
+
+  ctx.etapa('Integrador');
+  let enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
+  if (cfg.app?.instalar === 'n' && cfg.app_externa?.workspace_id) enlaceApp = await enlaceAppExterna(fabric, cfg.app_externa);
+  ctx.log('Creando o actualizando lakehouses, environments, notebooks y pipelines...');
+  let r = await correrDeploy(fabric, cfg, plId, 'aplicar', { paquete: ctx.paquete, ...enlaceApp, prueba: enlaceApp.app_base_datos_id && conPrueba ? '1' : '0' });
+  ctx.log(`Resultado: ${JSON.stringify(r.resultado)}`);
+
+  let app = null;
+  if (cfg.app?.instalar === 's' && !sinApp) {
+    ctx.etapa('App');
+    app = await desplegarApp(ctx, ctx.sesion.token, ctx.sesion.tenant);
+    if (app.baseDatosId !== cfg.app_base_datos_id) {
+      cfg.app_base_datos_id = app.baseDatosId;
+      guardarConfig(ctx.nombre, cfg);
+      ctx.etapa('Enlace con la app y prueba');
+      ctx.log('Creando los shortcuts hacia la base de la app y corriendo el mantenimiento en simulación…');
+      r = await correrDeploy(fabric, cfg, plId, 'enlazar', { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '1' });
+      ctx.log(`Resultado: ${JSON.stringify(r.resultado)}`);
+    }
+  }
+  for (const a of r.avisos ?? []) ctx.aviso(a);
+  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null, avisos };
+}

@@ -1,0 +1,696 @@
+// Instalador del integrador: pantalla unica con los pasos Cuenta -> Configuracion -> Plan -> Instalacion -> Listo.
+const TOKEN = new URLSearchParams(location.hash.slice(1)).get('t') ?? sessionStorage.getItem('token') ?? '';
+sessionStorage.setItem('token', TOKEN);
+
+const est = {
+  pantalla: 'sesion',
+  sesion: null,
+  instalaciones: [],
+  nombre: '',
+  nueva: true,
+  cfg: null,
+  errores: {},
+  archivos: {},
+  workspaces: null,
+  conexiones: null,
+  opciones: {},
+  eventos: [],
+  plan: null,
+  primeraVez: true,
+  resumen: null,
+  error: null,
+  prueba: false,
+};
+
+// ---------------------------------------------------------------- Utilidades
+
+async function api(metodo, ruta, cuerpo) {
+  const r = await fetch(ruta, {
+    method: metodo,
+    headers: { 'X-Token': TOKEN, ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`);
+  return j;
+}
+
+/** Crea un elemento. attrs: class, on<evento>, y el resto como propiedad o atributo. Los hijos texto van como texto. */
+function h(tag, attrs = {}, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of hijos.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+const leer = (obj, ruta) => ruta.split('.').reduce((o, k) => o?.[k], obj);
+function escribir(obj, ruta, valor) {
+  const partes = ruta.split('.');
+  let o = obj;
+  for (const p of partes.slice(0, -1)) o = o[p] ??= {};
+  o[partes.at(-1)] = valor;
+}
+const duracion = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+};
+const pantalla = () => document.getElementById('pantalla');
+
+function irA(nombre) {
+  est.pantalla = nombre;
+  const orden = ['sesion', 'formulario', 'plan', 'instalando', 'listo'];
+  const i = orden.indexOf(nombre === 'error' ? (est.resumen ? 'listo' : est.plan ? 'instalando' : 'plan') : nombre);
+  document.querySelectorAll('#pasos li').forEach((li, j) => {
+    li.classList.toggle('hecho', j < i);
+    li.classList.toggle('actual', j === i);
+  });
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+function render() {
+  const p = pantalla();
+  p.replaceChildren();
+  document.querySelector('.barra')?.remove();
+  ({ sesion: pantallaSesion, formulario: pantallaFormulario, plan: pantallaPlan, instalando: pantallaInstalando,
+    listo: pantallaListo, error: pantallaError })[est.pantalla]();
+  pintarUsuario();
+}
+
+function barra(mensaje, ...botones) {
+  document.querySelector('.barra')?.remove();
+  document.body.append(h('div', { class: 'barra' }, h('div', { class: 'barra-in' }, h('span', { class: 'mensaje' }, mensaje), ...botones)));
+}
+
+function pintarUsuario() {
+  const u = document.getElementById('usuario');
+  u.hidden = !est.sesion;
+  if (!est.sesion) return;
+  const puedeCambiar = ['sesion', 'formulario'].includes(est.pantalla);
+  u.replaceChildren(
+    h('span', {}, 'Conectado como ', h('b', {}, est.sesion.usuario)),
+    puedeCambiar ? h('button', { class: 'enlace-boton', onclick: () => iniciarSesion(true) }, 'Cambiar de cuenta') : '',
+  );
+}
+
+// ---------------------------------------------------------------- 1. Cuenta
+
+let errorSesion = null;
+function pantallaSesion() {
+  pantalla().append(
+    h('div', { class: 'tarjeta centro' },
+      errorSesion
+        ? [
+          h('h1', { class: 'titulo' }, 'No se pudo iniciar sesión'),
+          h('div', { class: 'aviso error' }, errorSesion),
+          h('div', { class: 'acciones', style: 'justify-content:center' },
+            h('button', { class: 'boton', onclick: () => iniciarSesion(false) }, 'Reintentar'),
+            h('button', { class: 'boton primario', onclick: () => iniciarSesion(true) }, 'Iniciar sesión en el navegador')),
+        ]
+        : [
+          h('div', { class: 'girando' }),
+          h('h1', { class: 'titulo', style: 'margin-top:18px' }, 'Conectando con tu cuenta de Microsoft'),
+          h('p', { class: 'bajada' }, 'Si no hay una sesión de Azure CLI, se abre una pestaña para iniciar sesión. Usá una cuenta con rol Admin en el workspace donde vas a instalar.'),
+        ]),
+  );
+}
+
+async function iniciarSesion(otraCuenta) {
+  errorSesion = null;
+  est.sesion = null;
+  irA('sesion');
+  try {
+    est.sesion = await api('POST', '/api/sesion', { otraCuenta });
+    est.workspaces = null;
+    est.conexiones = null;
+    await abrirFormulario();
+  } catch (e) {
+    errorSesion = e.message;
+    render();
+  }
+}
+
+// ---------------------------------------------------------------- 2. Configuracion
+
+async function abrirFormulario() {
+  irA('formulario');
+  try {
+    const estado = await api('GET', '/api/estado');
+    est.instalaciones = estado.instalaciones;
+    est.carpeta = estado.carpetaInstalaciones;
+    if (!est.cfg) await elegirInstalacion(est.instalaciones.length === 1 ? est.instalaciones[0] : '');
+    [est.workspaces, est.conexiones] = await Promise.all([
+      est.workspaces ?? api('GET', '/api/workspaces'),
+      est.conexiones ?? api('GET', '/api/conexiones'),
+    ]);
+    for (const ws of [est.cfg.workspace_id, est.cfg.app?.workspace_otro_ambiente, est.cfg.app_externa?.workspace_id]) {
+      if (ws) await cargarOpciones(ws);
+    }
+  } catch (e) {
+    est.errorCarga = e.message;
+  }
+  render();
+}
+
+async function elegirInstalacion(nombre) {
+  const r = await api('GET', `/api/instalacion?nombre=${encodeURIComponent(nombre)}`);
+  est.nombre = nombre;
+  est.nueva = !nombre || r.nueva;
+  est.cfg = r.cfg;
+  est.errores = {};
+  est.archivos = {};
+}
+
+async function cargarOpciones(ws) {
+  if (!ws || est.opciones[ws]) return;
+  est.opciones[ws] = { cargando: true };
+  try {
+    est.opciones[ws] = await api('GET', `/api/opciones-workspace?id=${ws}`);
+  } catch (e) {
+    est.opciones[ws] = { error: e.message, lakehouses: [], carpetas: [], apps: [] };
+  }
+}
+
+function campo(etiqueta, ruta, { ayuda, placeholder, lista, tipo = 'text', ancho, alCambiar } = {}) {
+  const error = est.errores[ruta];
+  const idLista = lista ? `dl-${ruta.replace(/\./g, '-')}` : undefined;
+  const ayudaEl = h('div', { class: 'ayuda' }, typeof ayuda === 'function' ? ayuda(leer(est.cfg, ruta) ?? '') : ayuda);
+  return h('div', { class: `campo${error ? ' con-error' : ''}${ancho ? ' ancho' : ''}` },
+    h('label', {}, etiqueta),
+    h('input', {
+      type: tipo, value: leer(est.cfg, ruta) ?? '', placeholder, list: idLista, autocomplete: 'off', spellcheck: false,
+      oninput: (e) => {
+        escribir(est.cfg, ruta, e.target.value.trim());
+        if (typeof ayuda === 'function') ayudaEl.textContent = ayuda(e.target.value.trim());
+        alCambiar?.(e.target.value.trim());
+      },
+    }),
+    lista && h('datalist', { id: idLista }, lista.map((v) => h('option', { value: v }))),
+    error ? h('div', { class: 'error' }, error) : ayuda && ayudaEl,
+  );
+}
+
+function selector(etiqueta, ruta, opciones, { ayuda, vacio, ancho, alCambiar } = {}) {
+  const error = est.errores[ruta];
+  const actual = leer(est.cfg, ruta) ?? '';
+  const grupos = opciones.some((o) => o.grupo);
+  const opcion = (o) => h('option', { value: o.valor, selected: o.valor === actual }, o.texto);
+  const hijos = [];
+  if (vacio !== undefined) hijos.push(h('option', { value: '', selected: !actual }, vacio));
+  if (actual && !opciones.some((o) => o.valor === actual)) hijos.push(h('option', { value: actual, selected: true }, `${actual} (no encontrado)`));
+  if (grupos) {
+    for (const g of [...new Set(opciones.map((o) => o.grupo))]) {
+      hijos.push(h('optgroup', { label: g }, opciones.filter((o) => o.grupo === g).map(opcion)));
+    }
+  } else {
+    hijos.push(...opciones.map(opcion));
+  }
+  return h('div', { class: `campo${error ? ' con-error' : ''}${ancho ? ' ancho' : ''}` },
+    h('label', {}, etiqueta),
+    h('select', { onchange: (e) => { escribir(est.cfg, ruta, e.target.value); alCambiar?.(e.target.value); } }, hijos),
+    error ? h('div', { class: 'error' }, error) : ayuda && h('div', { class: 'ayuda' }, ayuda),
+  );
+}
+
+function segmentado(opciones, actual, alElegir) {
+  return h('div', { class: 'segmentado' }, opciones.map(([valor, texto]) => h('button', {
+    type: 'button', class: valor === actual ? 'activo' : '', onclick: () => alElegir(valor),
+  }, texto)));
+}
+
+const opcionesWorkspace = () => (est.workspaces ?? []).map((w) => ({ valor: w.id, texto: w.capacidad ? `${w.nombre}  ·  ${w.capacidad}` : w.nombre }));
+
+/** Solo las conexiones del tipo que pide el campo (las de identidad del workspace primero); si no hay, todas. */
+function opcionesConexion(preferido) {
+  const todas = est.conexiones ?? [];
+  const delTipo = todas.filter((c) => c.tipo.toLowerCase() === preferido.toLowerCase());
+  return (delTipo.length ? delTipo : todas)
+    .map((c) => ({ valor: c.nombre, texto: [c.nombre, c.tipo, c.credencial].filter(Boolean).join('  ·  '), wi: c.credencial === 'WorkspaceIdentity' }))
+    .sort((a, b) => Number(b.wi) - Number(a.wi) || a.valor.localeCompare(b.valor));
+}
+
+function pantallaFormulario() {
+  const cfg = est.cfg;
+  if (!cfg || !est.workspaces) {
+    pantalla().append(h('div', { class: 'tarjeta centro' },
+      est.errorCarga ? h('div', { class: 'aviso error' }, est.errorCarga) : [h('div', { class: 'girando' }), h('p', { class: 'bajada', style: 'margin-top:14px' }, 'Leyendo tus workspaces y conexiones…')]));
+    return;
+  }
+  const ops = est.opciones[cfg.workspace_id] ?? {};
+  const lakehouses = ops.lakehouses ?? [];
+  const ayudaLh = (v) => (!cfg.workspace_id ? '' : ops.cargando ? 'Revisando el workspace…'
+    : lakehouses.includes(v) ? 'Existe: se usa tal cual (tiene que tener esquemas habilitados).' : 'No existe: se crea con esquemas.');
+  const conApp = cfg.app?.instalar !== 'n';
+  const rerender = () => render();
+
+  pantalla().append(
+    h('h1', { class: 'titulo' }, 'Configuración de la instalación'),
+    h('p', { class: 'bajada' }, 'Completá los datos y revisá el plan antes de instalar. No se aplica nada hasta que lo confirmes.'),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'Instalación'),
+      h('p', { class: 'sub' }, `Cada instalación guarda sus respuestas para actualizarla después. Carpeta: ${est.carpeta ?? ''}`),
+      h('div', { class: 'grilla' },
+        h('div', { class: 'campo' },
+          h('label', {}, 'Instalación'),
+          h('select', {
+            onchange: async (e) => { await elegirInstalacion(e.target.value); await abrirFormulario(); },
+          },
+          h('option', { value: '', selected: est.nueva }, 'Nueva instalación'),
+          est.instalaciones.map((n) => h('option', { value: n, selected: n === est.nombre && !est.nueva }, n))),
+        ),
+        est.nueva
+          ? h('div', { class: `campo${est.errores.nombre ? ' con-error' : ''}` },
+            h('label', {}, 'Nombre de la instalación'),
+            h('input', { type: 'text', value: est.nombre, placeholder: 'empresa-prod', oninput: (e) => { est.nombre = e.target.value.trim().toLowerCase(); } }),
+            est.errores.nombre ? h('div', { class: 'error' }, est.errores.nombre) : h('div', { class: 'ayuda' }, 'Minúsculas, números, - y _. Por ejemplo empresa-prod.'))
+          : h('div', { class: 'campo' }, h('label', {}, 'Estado'), h('div', { class: 'ayuda', style: 'margin-top:10px' },
+            cfg.app_base_datos_id ? 'Ya instalada: se actualiza.' : 'Configurada, todavía sin app enlazada.')),
+      ),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'Destino'),
+      h('p', { class: 'sub' }, 'Un workspace es un ambiente. Sin DEV, la app trabaja directamente sobre PROD.'),
+      h('div', { class: 'grilla' },
+        selector('Workspace', 'workspace_id', opcionesWorkspace(), {
+          vacio: 'Elegí el workspace…', ancho: true,
+          alCambiar: async (v) => { await cargarOpciones(v); rerender(); },
+        }),
+        h('div', { class: 'campo' },
+          h('label', {}, 'Ambiente'),
+          segmentado([['PROD', 'Producción'], ['DEV', 'Desarrollo']], cfg.ambiente, (v) => { cfg.ambiente = v; rerender(); }),
+          h('div', { class: 'ayuda' }, cfg.ambiente === 'PROD' ? 'Carga las tablas habilitadas en PROD, en sus horarios.' : 'Carga las tablas activas en DEV, a demanda.')),
+        campo('Carpeta', 'carpeta', { lista: ops.carpetas, ayuda: 'Lo nuevo va en subcarpetas 00_despliegue … 06_app. Vacío = raíz.' }),
+      ),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'Lakehouses'),
+      h('p', { class: 'sub' }, 'Si existen se usan; si no, se crean. Nunca se borra ni se pisa nada ajeno.'),
+      h('div', { class: 'grilla' },
+        campo('Bronze', 'lh_bronze', { lista: lakehouses, ayuda: ayudaLh }),
+        campo('Silver', 'lh_silver', { lista: lakehouses, ayuda: ayudaLh }),
+        campo('Control del integrador', 'lh_control', { lista: lakehouses, ayuda: ayudaLh }),
+        campo('Esquema de staging en Bronze', 'schema_staging', { ayuda: 'Donde los extractores dejan cada lote antes de procesarlo.' }),
+      ),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'Conexiones'),
+      h('p', { class: 'sub' }, 'Las crea un administrador, con la identidad del workspace. El service principal necesita permiso User en las dos.'),
+      h('div', { class: 'grilla' },
+        selector('Conexión FabricDataPipelines', 'conexion_pipelines', opcionesConexion('FabricDataPipelines'), {
+          vacio: 'Elegí la conexión…', ayuda: 'La usa el orquestador para invocar los subpipelines.' }),
+        selector('Conexión Notebook', 'conexion_notebook', opcionesConexion('Notebook'), {
+          vacio: 'Sin conexión (las notebooks corren como el service principal)', ayuda: 'Las notebooks corren con la identidad del workspace.' }),
+      ),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'Service principal'),
+      h('p', { class: 'sub' }, 'Publica y ejecuta los pipelines. Se cargan el Key Vault y los nombres de los secretos, nunca los valores.'),
+      h('div', { class: 'grilla' },
+        campo('Key Vault', 'sp_kv_url', { placeholder: 'https://mi-kv.vault.azure.net/', ancho: true }),
+        campo('Secreto con el client id', 'sp_secreto_client_id'),
+        campo('Secreto con el client secret', 'sp_secreto_client_secret'),
+        campo('Secreto con el tenant (opcional)', 'sp_secreto_tenant', { ayuda: 'Vacío = el tenant del workspace.' }),
+      ),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('h2', {}, 'App del integrador'),
+      h('p', { class: 'sub' }, 'Una sola app por empresa, en el workspace de producción. Desde ahí se administran DEV y PROD.'),
+      h('div', { class: 'campo', style: 'margin-bottom:16px' },
+        h('label', {}, '¿Instalar la app en este workspace?'),
+        segmentado([['s', 'Sí'], ['n', 'No']], conApp ? 's' : 'n', (v) => { cfg.app.instalar = v; rerender(); })),
+      conApp ? seccionApp() : seccionAppExterna(),
+    ),
+
+    h('section', { class: 'tarjeta' },
+      h('details', {},
+        h('summary', { style: 'cursor:pointer;font-weight:700' }, 'Opciones avanzadas'),
+        h('div', { class: 'grilla', style: 'margin-top:16px' },
+          campo('Hora del mantenimiento diario', 'hora_mantenimiento', { placeholder: '00:00', ayuda: 'HH:mm. Vacío = no se programa.' }),
+          h('div'),
+          campo('Zona horaria (IANA)', 'zona_horaria'),
+          campo('Zona horaria (nombre de Windows)', 'zona_horaria_fabric'),
+          h('label', { class: 'ayuda ancho', style: 'display:flex;gap:8px;align-items:center;margin:0' },
+            h('input', { type: 'checkbox', checked: cfg.permitir_staging_con_tablas === '1',
+              onchange: (e) => { cfg.permitir_staging_con_tablas = e.target.checked ? '1' : '0'; } }),
+            'Usar el esquema de staging aunque ya tenga tablas de otro proceso'),
+        ),
+      ),
+    ),
+  );
+
+  const errores = Object.keys(est.errores).length;
+  barra(errores ? `Hay ${errores} ${errores === 1 ? 'dato' : 'datos'} para corregir.` : 'Ver el plan no cambia nada en Fabric salvo subir la notebook de despliegue.',
+    h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
+}
+
+function seccionApp() {
+  const cfg = est.cfg;
+  const marca = cfg.app.marca ??= {};
+  const color = (etiqueta, clave, porDefecto) => h('div', { class: 'campo' },
+    h('label', {}, etiqueta),
+    h('div', { class: 'color' },
+      h('input', { type: 'checkbox', checked: !!marca[clave], onchange: (e) => { marca[clave] = e.target.checked ? porDefecto : ''; render(); } }),
+      h('input', { type: 'color', value: marca[clave] || porDefecto, disabled: !marca[clave], oninput: (e) => { marca[clave] = e.target.value; } }),
+      h('span', { class: 'ayuda', style: 'margin:0' }, marca[clave] ? marca[clave] : 'el de la app')),
+    est.errores[`app.marca.${clave}`] && h('div', { class: 'error' }, est.errores[`app.marca.${clave}`]));
+  const archivo = (etiqueta, clave) => h('div', { class: 'campo' },
+    h('label', {}, etiqueta),
+    h('input', {
+      type: 'file', accept: '.png,.svg,.jpg,.jpeg,.ico',
+      onchange: (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        const lector = new FileReader();
+        lector.onload = () => { est.archivos[clave] = { nombre: f.name, datos: lector.result }; };
+        lector.readAsDataURL(f);
+      },
+    }),
+    h('div', { class: 'ayuda' }, marca[clave] ? `Actual: ${marca[clave]}` : 'PNG o SVG.'));
+
+  return h('div', {},
+    h('div', { class: 'grilla' },
+      campo('Nombre del item de la app', 'app.nombre_item', { ayuda: 'Si se borró una app con este nombre hace poco, Fabric lo reserva un tiempo.' }),
+      campo('Administradores', 'app.admins', { ayuda: 'Emails separados por coma.' }),
+      selector('Workspace del otro ambiente (opcional)', 'app.workspace_otro_ambiente', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
+        vacio: 'Ninguno: Monitoreo muestra solo este ambiente', ancho: true,
+        ayuda: 'Para ver en Monitoreo el log del otro ambiente. Se puede agregar después.' }),
+    ),
+    h('details', { class: 'extra' },
+      h('summary', {}, 'Marca de la empresa (opcional)'),
+      h('div', { class: 'grilla' },
+        campo('Nombre', 'app.marca.nombre', { placeholder: 'Integrador' }),
+        campo('Fuente de Google Fonts', 'app.marca.fuente', { placeholder: 'la del sistema' }),
+        archivo('Logo', 'logo'),
+        archivo('Ícono de la pestaña', 'icono'),
+        color('Color primario', 'color_primario', '#1f4e79'),
+        color('Color de acento', 'color_acento', '#2e86de'),
+        color('Color de texto', 'color_texto', '#1f2937'),
+      ),
+    ),
+  );
+}
+
+function seccionAppExterna() {
+  const cfg = est.cfg;
+  cfg.app_externa ??= { workspace_id: '', nombre_item: 'app_int_integrador' };
+  const apps = est.opciones[cfg.app_externa.workspace_id]?.apps ?? [];
+  return h('div', { class: 'grilla' },
+    selector('Workspace donde está la app de la empresa', 'app_externa.workspace_id', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
+      vacio: 'Todavía no hay app', ancho: true,
+      ayuda: 'Por ejemplo, el de producción para un DEV. El integrador lee sus tablas de la base de esa app.',
+      alCambiar: async (v) => { await cargarOpciones(v); render(); },
+    }),
+    cfg.app_externa.workspace_id && campo('Nombre del item de esa app', 'app_externa.nombre_item', { lista: apps }),
+  );
+}
+
+async function verPlan() {
+  est.errores = {};
+  if (est.nueva && !/^[a-z0-9][a-z0-9_-]*$/.test(est.nombre)) est.errores.nombre = 'Elegí un nombre para la instalación.';
+  else if (est.nueva && est.instalaciones.includes(est.nombre)) est.errores.nombre = 'Ya existe una instalación con ese nombre.';
+  if (Object.keys(est.errores).length) return render();
+  try {
+    const r = await api('POST', '/api/plan', { nombre: est.nombre, cfg: est.cfg, archivos: est.archivos });
+    if (r.errores) {
+      est.errores = r.errores;
+      render();
+      document.querySelector('.con-error')?.scrollIntoView({ block: 'center' });
+      return undefined;
+    }
+    est.eventos = [];
+    est.plan = null;
+    est.resumen = null;
+    est.error = null;
+    est.inicio = Date.now();
+    return irA('plan');
+  } catch (e) {
+    return barra(e.message, h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
+  }
+}
+
+// ---------------------------------------------------------------- Consola de eventos
+
+const consolas = new Set();
+function consola() {
+  const el = h('div', { class: 'consola' });
+  for (const e of est.eventos) agregarLinea(el, e);
+  consolas.add(el);
+  requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+  return el;
+}
+function agregarLinea(el, e) {
+  if (!['log', 'detalle', 'aviso', 'etapa', 'error'].includes(e.tipo)) return;
+  const hora = new Date(e.en).toLocaleTimeString('es-AR', { hour12: false });
+  const prefijo = e.tipo === 'etapa' ? `== ${e.texto} ==` : e.tipo === 'aviso' ? `AVISO: ${e.texto}` : e.tipo === 'error' ? `ERROR: ${e.texto}` : e.texto;
+  el.append(h('div', { class: `l-${e.tipo}` }, `${hora}  ${prefijo}`));
+}
+
+// ---------------------------------------------------------------- 3. Plan
+
+const CLASE_ACCION = (a) => (a === 'conflicto' ? 'conflicto' : a.startsWith('crear') ? 'crear' : a === 'actualizar' ? 'actualizar'
+  : a.startsWith('usar existente') ? 'existente' : 'otro');
+
+function pantallaPlan() {
+  if (!est.plan) {
+    pantalla().append(
+      h('h1', { class: 'titulo' }, 'Preparando el plan'),
+      h('p', { class: 'bajada' }, 'Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. Tarda 2 a 3 minutos porque arranca una sesión de Spark.'),
+      h('div', { class: 'tarjeta' },
+        h('div', { style: 'display:flex;align-items:center;gap:14px;white-space:nowrap' }, h('div', { class: 'girando' }),
+          h('b', {}, 'Revisando el workspace…'), h('span', { class: 'tiempo-plan ayuda' }, '')),
+        consola()),
+    );
+    barra('Podés dejar esta pestaña abierta; el plan sigue corriendo.', h('button', { class: 'boton', disabled: true }, 'Volver'));
+    return;
+  }
+  const plan = est.plan.plan ?? [];
+  const conflictos = plan.filter((p) => p.accion === 'conflicto');
+  const cuenta = (c) => plan.filter((p) => CLASE_ACCION(p.accion) === c).length;
+  pantalla().append(
+    h('h1', { class: 'titulo' }, conflictos.length ? 'El plan tiene conflictos' : 'Plan listo para instalar'),
+    h('p', { class: 'bajada' }, `Versión ${est.plan.version} del integrador en ${nombreWorkspace(est.cfg.workspace_id)} (${est.cfg.ambiente}).`),
+    conflictos.length
+      ? h('div', { class: 'aviso error' }, `Hay ${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}: resolvelos y volvé a pedir el plan. No se aplicó nada.`)
+      : h('div', { class: 'aviso ok' }, 'Sin conflictos. Revisá lo que se va a hacer y confirmá.'),
+    (est.plan.avisos ?? []).length > 0 && h('div', { class: 'aviso amarillo' }, h('b', {}, 'Avisos'), h('ul', {}, est.plan.avisos.map((a) => h('li', {}, a)))),
+    h('div', { class: 'tarjeta' },
+      h('div', { class: 'resumen-plan' },
+        h('span', { class: 'etiqueta crear' }, `${cuenta('crear')} a crear`),
+        h('span', { class: 'etiqueta actualizar' }, `${cuenta('actualizar')} a actualizar`),
+        h('span', { class: 'etiqueta existente' }, `${cuenta('existente')} existentes`),
+        conflictos.length > 0 && h('span', { class: 'etiqueta conflicto' }, `${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}`)),
+      h('table', { class: 'tabla' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Acción'), h('th', {}, 'Tipo'), h('th', {}, 'Objeto'), h('th', {}, 'Detalle'))),
+        h('tbody', {}, [...conflictos, ...plan.filter((p) => p.accion !== 'conflicto')].map((p) => h('tr', {},
+          h('td', { class: 'nowrap' }, h('span', { class: `etiqueta ${CLASE_ACCION(p.accion)}` }, p.accion)),
+          h('td', { class: 'nowrap' }, p.tipo),
+          h('td', { class: 'mono nowrap' }, p.objeto),
+          h('td', { class: 'detalle' }, p.detalle ?? ''))))),
+    ),
+  );
+  const volver = h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración');
+  if (conflictos.length) {
+    barra('Corregí los conflictos (en Fabric o en la configuración) y pedí el plan de nuevo.', volver,
+      h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan de nuevo'));
+    return;
+  }
+  const prueba = h('label', { class: 'ayuda', style: 'display:flex;gap:6px;align-items:center;margin:0' },
+    h('input', { type: 'checkbox', checked: est.primeraVez || est.prueba, disabled: est.primeraVez, onchange: (e) => { est.prueba = e.target.checked; } }),
+    est.primeraVez ? 'Prueba de humo al final (siempre en la primera instalación)' : 'Correr la prueba de humo al final');
+  barra(prueba, volver, h('button', { class: 'boton primario', onclick: instalar }, 'Instalar'));
+}
+
+const nombreWorkspace = (id) => est.workspaces?.find((w) => w.id === id)?.nombre ?? id;
+
+async function instalar() {
+  try {
+    await api('POST', '/api/aplicar', { prueba: est.prueba });
+    est.inicioAplicar = Date.now();
+    irA('instalando');
+  } catch (e) {
+    barra(e.message, h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración'));
+  }
+}
+
+// ---------------------------------------------------------------- 4. Instalacion
+
+/** Inicio de la instalacion y del plan segun los eventos (sirve tambien al recargar la pagina). */
+const inicioAplicacion = () => est.eventos.find((e) => e.tipo === 'etapa' && e.texto !== 'Plan')?.en ?? est.inicioAplicar ?? Date.now();
+const inicioPlan = () => est.eventos[0]?.en ?? est.inicio ?? Date.now();
+
+function etapasEsperadas() {
+  const conApp = est.cfg?.app?.instalar !== 'n';
+  const lista = ['Integrador'];
+  if (conApp) lista.push('App');
+  if (conApp && est.primeraVez) lista.push('Enlace con la app y prueba');
+  for (const e of est.eventos) if (e.tipo === 'etapa' && e.texto !== 'Plan' && !lista.includes(e.texto)) lista.push(e.texto);
+  return lista;
+}
+
+function estadoEtapas() {
+  const inicios = est.eventos.filter((e) => e.tipo === 'etapa' && e.texto !== 'Plan');
+  const fin = est.eventos.find((e) => e.tipo === 'fin' || e.tipo === 'error');
+  return etapasEsperadas().map((nombre) => {
+    const i = inicios.findIndex((e) => e.texto === nombre);
+    if (i < 0) return { nombre, estado: 'pendiente' };
+    const desde = inicios[i].en;
+    const hasta = inicios[i + 1]?.en ?? fin?.en;
+    const estado = inicios[i + 1] ? 'hecha' : fin ? (fin.tipo === 'error' ? 'fallida' : 'hecha') : 'activa';
+    return { nombre, estado, ms: (hasta ?? Date.now()) - desde };
+  });
+}
+
+const DESCRIPCION = {
+  Integrador: 'Lakehouses, environments, notebooks, pipelines y programación',
+  App: 'Compila y publica la app (la primera vez instala dependencias y despliega dos veces)',
+  'Enlace con la app y prueba': 'Shortcuts hacia la base de la app y mantenimiento en simulación',
+};
+
+function listaEtapas() {
+  return h('ul', { class: 'etapas', id: 'etapas' }, estadoEtapas().map((e, i) => h('li', { class: e.estado },
+    h('span', { class: 'punto' }, e.estado === 'hecha' ? '✓' : e.estado === 'fallida' ? '!' : e.estado === 'activa' ? '' : String(i + 1)),
+    h('span', { class: 'nombre' }, e.nombre, h('div', { class: 'ayuda', style: 'font-weight:400' }, DESCRIPCION[e.nombre] ?? '')),
+    h('span', { class: 'tiempo' }, e.ms !== undefined ? duracion(e.ms) : ''))));
+}
+
+function pantallaInstalando() {
+  pantalla().append(
+    h('h1', { class: 'titulo' }, 'Instalando'),
+    h('p', { class: 'bajada' }, 'Una instalación nueva tarda unos 20 minutos; una actualización, unos 10. No cierres esta ventana ni la terminal.'),
+    h('div', { class: 'tarjeta' }, listaEtapas()),
+    h('div', { class: 'tarjeta' }, h('details', { open: true }, h('summary', { style: 'cursor:pointer;font-weight:700' }, 'Detalle'), consola())),
+  );
+  barra(`Tiempo transcurrido: ${duracion(Date.now() - inicioAplicacion())}`, h('button', { class: 'boton', disabled: true }, 'Instalando…'));
+}
+
+// ---------------------------------------------------------------- 5. Listo / error
+
+function pantallaListo() {
+  const r = est.resumen;
+  const avisos = r.avisos ?? [];
+  pantalla().append(
+    h('div', { class: 'tarjeta centro' },
+      h('div', { class: 'exito' }, '✓'),
+      h('h1', { class: 'titulo' }, 'Instalación terminada'),
+      h('p', { class: 'bajada', style: 'margin-bottom:0' }, `Integrador v${r.version} en ${nombreWorkspace(est.cfg.workspace_id)} (${r.ambiente}).`),
+      h('dl', { class: 'datos' },
+        h('dt', {}, 'Instalación'), h('dd', {}, est.nombre),
+        h('dt', {}, 'Carpeta'), h('dd', {}, r.carpeta || 'raíz del workspace'),
+        h('dt', {}, 'Duración'), h('dd', {}, duracion(est.duracionMs ?? 0)),
+        r.app && [h('dt', {}, 'App'), h('dd', {}, h('a', { href: r.app, target: '_blank', rel: 'noopener' }, r.app))]),
+      r.app && h('div', { class: 'acciones', style: 'justify-content:center;margin-bottom:22px' },
+        h('a', { href: r.app, target: '_blank', rel: 'noopener', class: 'boton primario', style: 'text-decoration:none' }, 'Abrir la app')),
+      h('h2', {}, 'Próximos pasos'),
+      h('ol', { class: 'siguientes' },
+        r.app && h('li', {}, `En la app, Ambientes → ${r.ambiente}: completá el Key Vault y los secretos del service principal y apretá Verificar.`),
+        h('li', {}, 'En Conexiones, cargá el nombre lógico de cada origen con el id de su conexión de Fabric.'),
+        h('li', {}, 'Dá de alta una tabla, cargala y revisá Monitoreo.'),
+        r.app && h('li', {}, 'Compartí la app con los desarrolladores (permiso Run and interact).')),
+      avisos.length > 0 && h('div', { class: 'aviso amarillo', style: 'text-align:left' }, h('b', {}, 'Avisos'), h('ul', {}, avisos.map((a) => h('li', {}, a)))),
+    ),
+  );
+  barra('Para actualizar más adelante, corré el mismo comando y elegí esta instalación.',
+    h('button', { class: 'boton', onclick: () => { est.cfg = null; abrirFormulario(); } }, 'Otra instalación'),
+    h('button', { class: 'boton primario', onclick: cerrar }, 'Cerrar el instalador'));
+}
+
+function pantallaError() {
+  pantalla().append(
+    h('h1', { class: 'titulo' }, 'La instalación se detuvo'),
+    h('div', { class: 'aviso error' }, est.error),
+    h('p', { class: 'bajada' }, 'Lo que ya se creó queda en el workspace; volver a correr el plan es seguro: retoma desde donde quedó.'),
+    est.plan && h('div', { class: 'tarjeta' }, listaEtapas()),
+    h('div', { class: 'tarjeta' }, h('b', {}, 'Detalle'), consola()),
+  );
+  barra('Revisá el detalle; si no es claro, copialo y pasalo a soporte.',
+    h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración'),
+    h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan de nuevo'));
+}
+
+async function cerrar() {
+  await api('POST', '/api/salir').catch(() => {});
+  document.body.replaceChildren(h('div', { class: 'contenido' }, h('div', { class: 'tarjeta centro' },
+    h('h1', { class: 'titulo' }, 'Instalador cerrado'), h('p', { class: 'bajada' }, 'Ya podés cerrar esta pestaña.'))));
+}
+
+// ---------------------------------------------------------------- Eventos del servidor
+
+function alEvento(e) {
+  est.eventos.push(e);
+  for (const el of consolas) {
+    if (!el.isConnected) { consolas.delete(el); continue; }
+    const abajo = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    agregarLinea(el, e);
+    if (abajo) el.scrollTop = el.scrollHeight;
+  }
+  if (e.tipo === 'plan') {
+    est.plan = e.plan;
+    est.primeraVez = e.primeraVez;
+    if (est.pantalla === 'plan' || est.pantalla === 'sesion') irA('plan');
+  } else if (e.tipo === 'fin') {
+    est.resumen = e.resumen;
+    est.duracionMs = e.duracionMs;
+    irA('listo');
+  } else if (e.tipo === 'error') {
+    est.error = e.texto;
+    irA('error');
+  } else if (e.tipo === 'etapa' && est.pantalla === 'instalando') {
+    document.getElementById('etapas')?.replaceWith(listaEtapas());
+  }
+}
+
+setInterval(() => {
+  if (est.pantalla === 'instalando') {
+    document.getElementById('etapas')?.replaceWith(listaEtapas());
+    const m = document.querySelector('.barra .mensaje');
+    if (m) m.textContent = `Tiempo transcurrido: ${duracion(Date.now() - inicioAplicacion())}`;
+  } else if (est.pantalla === 'plan' && !est.plan) {
+    const t = document.querySelector('.tiempo-plan');
+    if (t) t.textContent = duracion(Date.now() - inicioPlan());
+  }
+}, 1000);
+
+// ---------------------------------------------------------------- Inicio
+
+async function iniciar() {
+  const estado = await api('GET', '/api/estado').catch((e) => ({ error: e.message }));
+  if (estado.error) {
+    document.getElementById('pantalla').append(h('div', { class: 'aviso error' },
+      'No se pudo conectar con el instalador. Abrí el enlace que muestra la terminal (incluye la clave de esta sesión).'));
+    return;
+  }
+  document.getElementById('version').textContent = `v${estado.version}`;
+  est.sesion = estado.sesion;
+  // Si se recarga la pagina en medio de una ejecucion, se retoma con los eventos que reenvia el servidor.
+  if (estado.nombre && estado.fase !== 'inactiva') {
+    est.nombre = estado.nombre;
+    est.nueva = false;
+    est.cfg = (await api('GET', `/api/instalacion?nombre=${encodeURIComponent(estado.nombre)}`)).cfg;
+    // La lista de workspaces solo da nombres a la pantalla y es lenta: no se espera.
+    api('GET', '/api/workspaces').then((w) => { est.workspaces = w; render(); }).catch(() => {});
+    // Las pantallas de resultado (listo, error) se abren con el evento que las origina, al reenviarse.
+    est.pantalla = ['aplicando', 'listo'].includes(estado.fase) ? 'instalando' : 'plan';
+  }
+  const fuente = new EventSource(`/api/eventos?t=${encodeURIComponent(TOKEN)}`);
+  fuente.onmessage = (m) => alEvento(JSON.parse(m.data));
+  if (est.pantalla !== 'sesion') return irA(est.pantalla);
+  if (est.sesion) abrirFormulario();
+  else iniciarSesion(false);
+}
+
+iniciar();

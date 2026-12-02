@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Instalador del Integrador · Pi Consulting</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/estilos.css" />
+  </head>
+  <body>
+    <header class="cabecera">
+      <div class="cabecera-in">
+        <img src="/logo-pi.png" alt="Pi Consulting" class="logo" />
+        <span class="separador"></span>
+        <span class="producto">Integrador de Fabric</span>
+        <span class="version" id="version"></span>
+        <span class="espacio"></span>
+        <span class="usuario" id="usuario" hidden></span>
+      </div>
+    </header>
+
+    <main class="contenido">
+      <ol class="pasos" id="pasos">
+        <li data-paso="sesion">Cuenta</li>
+        <li data-paso="formulario">Configuración</li>
+        <li data-paso="plan">Plan</li>
+        <li data-paso="instalando">Instalación</li>
+        <li data-paso="listo">Listo</li>
+      </ol>
+      <div id="pantalla"></div>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

@@ -18,7 +18,7 @@ Los prepara un administrador de Azure/Fabric **antes** de correr el instalador, 
 | # | Requisito | Detalle |
 |---|---|---|
 | 1 | Capacidad Fabric | Los workspaces asignados a una capacidad F (F2 alcanza para probar; F32 o más para volumen) |
-| 2 | Usuario que instala | Rol **Admin** en cada workspace, Node.js 20 o más y `az login` (o el navegador) |
+| 2 | Usuario que instala | Rol **Admin** en cada workspace y Node.js 20 o más. Inicia sesión con `az login` o, si no hay sesión, en el navegador |
 | 3 | Service principal (SP) | Una aplicación de Entra ID que publica y ejecuta los pipelines. Rol **Contributor** en cada workspace. Si el tenant restringe las APIs de Fabric a un grupo de seguridad, el SP tiene que estar en ese grupo |
 | 4 | Secretos del SP en Key Vault | Client id, client secret y, opcionalmente, tenant. El usuario que instala y la identidad del workspace necesitan leerlos (rol *Key Vault Secrets User* o política de acceso *Get*) |
 | 5 | Identidad del workspace | *Workspace settings → Workspace identity → +*. El instalador le asigna Contributor si no tiene rol |
@@ -31,37 +31,41 @@ Lo que el plan verifica solo: lakehouses con esquemas, conexiones 6 y 7, rol del
 
 ## 3. Instalación
 
-### 3.1 Un solo workspace
-
 ```bash
-npm install
-npm run instalar -- <empresa> --plan    # revisa el plan sin tocar nada
-npm run instalar -- <empresa>           # instala; pide confirmación antes de aplicar
+npx -y github:PiConsulting/integrador-fabric-v2
 ```
 
-La primera vez pregunta los datos y los guarda en `instalaciones/<empresa>/instalacion.json` (no se versiona). Respuestas para este escenario: ambiente `PROD`, instalar la app `s`, sin workspace del otro ambiente.
+Solo requiere Node.js 20 o más. Se abre el navegador con el inicio de sesión (si no hay sesión de `az login`) y un formulario: el workspace, los lakehouses y las conexiones se eligen de listas. **Ver el plan** revisa el workspace sin cambiar nada (salvo subir `nb_int_deploy`) y muestra qué se crea, qué se actualiza y los conflictos; **Instalar** aplica, con el progreso por etapa. Dejar abierta la terminal hasta que termine.
+
+Cada instalación guarda sus respuestas con un nombre (por ejemplo `empresa-prod`) en `~/.integrador-fabric/instalaciones/` (o en `instalaciones/` si se corre desde un clon con `npm run instalar`). Para actualizar se corre el mismo comando y se elige la instalación.
+
+**Consola**, para automatizar: desde un clon, `npm run instalar:consola -- <nombre> [--plan] [--si] [--sin-app] [--prueba] [--reconfigurar]`.
+
+### 3.1 Un solo workspace
+
+Una instalación: ambiente **Producción**, instalar la app **Sí**, sin workspace del otro ambiente.
 
 ### 3.2 DEV y PROD
 
 El orden importa: el integrador de DEV lee las tablas de la base de la app, que vive en PROD.
 
-1. **PROD, con la app:** `npm run instalar -- <empresa>-prod`. Ambiente `PROD`, instalar la app `s`. Si DEV todavía no existe, dejar vacío el workspace del otro ambiente.
-2. **DEV, sin app:** `npm run instalar -- <empresa>-dev`. Ambiente `DEV`, instalar la app `n` y, como workspace de la app, el de PROD. El instalador crea los shortcuts `app_*` de DEV hacia la base de la app de PROD. La identidad del workspace de DEV necesita leer esa base: rol **Viewer** en el workspace de PROD o permiso de lectura sobre la base de la app.
-3. **PROD otra vez, para ver el log de DEV:** `npm run instalar -- <empresa>-prod --reconfigurar` y cargar el workspace de DEV como workspace del otro ambiente. Es una actualización (unos 10 minutos).
+1. **PROD, con la app** (instalación `<empresa>-prod`): ambiente Producción, instalar la app Sí. Si DEV todavía no existe, sin workspace del otro ambiente.
+2. **DEV, sin app** (instalación `<empresa>-dev`): ambiente Desarrollo, instalar la app No y, como workspace de la app, el de PROD. El instalador crea los shortcuts `app_*` de DEV hacia la base de la app de PROD. La identidad del workspace de DEV necesita leer esa base: rol **Viewer** en el workspace de PROD o permiso de lectura sobre la base de la app.
+3. **PROD otra vez, para ver el log de DEV:** elegir la instalación `<empresa>-prod`, cargar el workspace de DEV como workspace del otro ambiente e instalar. Es una actualización (unos 10 minutos).
 
 > El enlace de DEV con una app de otro workspace todavía no se probó de punta a punta: verificar en el paso 4 que la app vea las corridas de DEV.
 
-### 3.3 Qué responde cada pregunta
+### 3.3 Qué responder
 
-| Pregunta | Recomendación |
+| Campo | Recomendación |
 |---|---|
 | Carpeta | `Integrador`. Lo nuevo va en subcarpetas `00_despliegue` … `06_app` |
-| Lakehouses | Si ya existen se usan tal cual (tienen que tener esquemas). Si no, se crean |
+| Lakehouses | Si ya existen se usan tal cual (tienen que tener esquemas). Si no, se crean. El formulario indica cuál es cada caso |
 | Esquema de staging | `stg`. Si en un Bronze existente ya hay un esquema con ese nombre y tablas de otro proceso, el plan lo marca como conflicto |
-| Conexiones | Nombres exactos de las conexiones 6 y 7 |
+| Conexiones | Las conexiones 6 y 7. El formulario muestra solo las del tipo correcto, primero las de identidad del workspace |
 | Key Vault y secretos | URL del Key Vault y **nombres** de los secretos (nunca los valores) |
-| Hora de mantenimiento | `00:00`. Vacío = no se programa |
-| Administradores de la app | Emails en minúscula, separados por coma |
+| Hora de mantenimiento | `00:00` (opciones avanzadas). Vacío = no se programa |
+| Administradores de la app | Emails separados por coma; se propone el de quien instala |
 | Marca | Opcional: nombre, logo, ícono, colores y fuente. Sin marca la app queda neutra |
 
 ## 4. Después de instalar
@@ -79,7 +83,7 @@ El plan no aplica nada si hay conflictos. Cada uno se resuelve así:
 | Conflicto | Resolución |
 |---|---|
 | Lakehouse sin esquemas | No se pueden activar después. Usar otro nombre de lakehouse (se crea nuevo) |
-| Esquema de staging con tablas de otro proceso | Elegir otro `schema_staging` o confirmarlo con `permitir_staging_con_tablas = 1` en `instalacion.json` |
+| Esquema de staging con tablas de otro proceso | Elegir otro esquema de staging o marcar, en las opciones avanzadas, usarlo igual |
 | Falta la conexión `FabricDataPipelines` | Crearla (requisito 6) y cargar su nombre |
 | La conexión no existe o no hay permiso | Revisar el nombre exacto y que el usuario que instala tenga permiso sobre ella |
 | El SP no tiene rol en el workspace | Darle Contributor (requisito 3) |
@@ -93,11 +97,13 @@ El plan no aplica nada si hay conflictos. Cada uno se resuelve así:
 
 ## 6. Actualización
 
-1. Bajar la versión nueva del repositorio (o dejar que el instalador use el release `v<VERSION>`).
-2. `npm run instalar -- <empresa> --plan` para ver qué cambia.
-3. `npm run instalar -- <empresa>`. Actualiza notebooks, pipelines y la app sin tocar los datos ni la metadata. Con DEV y PROD, actualizar primero DEV, probar y después PROD.
+1. Correr `npx -y github:PiConsulting/integrador-fabric-v2` (trae la última versión) y elegir la instalación.
+2. **Ver el plan** muestra qué cambia; **Instalar** actualiza notebooks, pipelines y la app sin tocar los datos ni la metadata. La prueba de humo es opcional en las actualizaciones.
+3. Con DEV y PROD, actualizar primero DEV, probar y después PROD.
 
-Banderas útiles: `--sin-app` (solo el integrador), `--prueba` (corre el mantenimiento en simulación), `--reconfigurar` (vuelve a preguntar los datos), `--si` (no pide confirmación).
+En consola, desde un clon: `--sin-app` (solo el integrador), `--prueba` (corre el mantenimiento en simulación), `--reconfigurar` (vuelve a preguntar los datos), `--si` (no pide confirmación).
+
+**Publicar una versión nueva:** subir el número en `VERSION` y en `package.json`, hacer push y crear el release `vX.Y.Z` en GitHub. El instalador de esa versión despliega en Fabric el zip de su release.
 
 ## 7. Problemas conocidos
 
