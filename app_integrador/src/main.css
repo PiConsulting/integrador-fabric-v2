@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Marca de la instalación: los colores y la fuente llegan como variables (--marca-*) que el plugin marcaHtml de
+ * vite.config.ts inyecta en index.html desde INT_MARCA_* (scripts/configurar-instalacion.mjs). Las escalas se
+ * derivan mezclando el color base con blanco o negro.
+ */
+@theme inline {
+  --color-brand-50: color-mix(in oklab, var(--marca-primario) 6%, white);
+  --color-brand-100: color-mix(in oklab, var(--marca-primario) 12%, white);
+  --color-brand-200: color-mix(in oklab, var(--marca-primario) 25%, white);
+  --color-brand-300: color-mix(in oklab, var(--marca-primario) 45%, white);
+  --color-brand-500: color-mix(in oklab, var(--marca-primario) 85%, white);
+  --color-brand-600: var(--marca-primario);
+  --color-brand-700: color-mix(in oklab, var(--marca-primario) 82%, black);
+  --color-brand-800: color-mix(in oklab, var(--marca-primario) 65%, black);
+  --color-accent-50: color-mix(in oklab, var(--marca-acento) 8%, white);
+  --color-accent-100: color-mix(in oklab, var(--marca-acento) 18%, white);
+  --color-accent-400: var(--marca-acento);
+  --color-accent-700: color-mix(in oklab, var(--marca-acento) 60%, black);
+  --color-ink: var(--marca-texto);
+  --font-sans: var(--marca-fuente);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}

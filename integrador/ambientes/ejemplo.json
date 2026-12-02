@@ -1,0 +1,9 @@
+{
+  "_descripcion": "Ambiente del integrador para los scripts locales (fab.py, deploy.py, build_pipelines.py). Copiar como <nombre>.json y elegirlo con INT_AMBIENTE=<nombre>. Solo nombres e IDs, nunca secretos.",
+  "workspace_id": "00000000-0000-0000-0000-000000000000",
+  "tenant_id": "00000000-0000-0000-0000-000000000000",
+  "carpeta": "Integrador",
+  "conexion_notebook": "int_notebook_wi",
+  "conexion_pipelines": "int_pipelines_wi",
+  "service_principal_kv": "mi-key-vault:secreto-client-id:secreto-client-secret"
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="%MARCA_COLOR%" />
+    <title>%MARCA_NOMBRE%</title>
+    <link rel="icon" href="%MARCA_ICONO%" />
+    <!-- Start fetching runtime config in parallel with the app bundle; resolveRayfinConfig() reuses this response. -->
+    <link rel="preload" href="/rayfin.config.json" as="fetch" crossorigin />
+    <!-- %MARCA_HEAD% -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

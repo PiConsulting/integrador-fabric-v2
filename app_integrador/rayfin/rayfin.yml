@@ -1,0 +1,39 @@
+id: app-integrador
+name: app-integrador
+version: 1.0.0
+services:
+  auth:
+    enabled: true
+    fabric:
+      enabled: true
+    allowedRedirectUris:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+      # URL de la app publicada en esta instalación (se conoce después del primer `rayfin up`).
+      - ${INT_APP_URL:-http://localhost:5173}
+  data:
+    enabled: true
+    dialect: mssql
+  staticHosting:
+    enabled: true
+    folder: dist
+    buildCommand: npm run build:fabric
+    indexDocument: index.html
+    assetAccess: protected
+  functions:
+    enabled: true
+    auth:
+      type: application
+  storage:
+    enabled: false
+connectors:
+  # Log del integrador: SQL endpoint de lh_int_control del workspace que se monitorea (ver instalacion.env.ejemplo).
+  - name: logintegrador
+    type: fabric-sqlanalytics
+    config:
+      workspaceId: ${INT_LOG_WORKSPACE_ID}
+      itemId: ${INT_LOG_SQL_ENDPOINT_ID}
+    auth:
+      type: application
+    operations:
+      - name: read

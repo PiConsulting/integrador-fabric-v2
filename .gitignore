@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
+
+# Ambientes reales de los scripts locales (IDs de cada instalacion); solo se versiona el ejemplo
+integrador/ambientes/*.json
+!integrador/ambientes/ejemplo.json
+
+# Datos de cada instalacion (documentacion propia, logo): locales, no se versionan
+instalaciones/
