@@ -2,7 +2,10 @@
 /**
  * Instalador del integrador: integrador (notebook de despliegue en Fabric) + app (Rayfin) en un solo comando.
  *
- *   npm run instalar -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar]
+ *   npm run instalar -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar] [--prueba]
+ *
+ * La prueba de humo (mantenimiento en simulacion) corre siempre en la primera instalacion; en las actualizaciones,
+ * solo con --prueba.
  *
  * - La configuracion de cada instalacion se guarda en instalaciones/<nombre>/instalacion.json (no se versiona).
  * - La app se despliega desde una copia propia en instalaciones/<nombre>/app/ (su .env, su registro de despliegues,
@@ -36,7 +39,16 @@ if (!nombre || !/^[a-z0-9][a-z0-9_-]*$/.test(nombre)) {
 }
 const DIR = join(RAIZ, 'instalaciones', nombre);
 const ARCHIVO = join(DIR, 'instalacion.json');
-const titulo = (t) => console.log(`\n=== ${t} ===`);
+const INICIO = Date.now();
+let inicioEtapa = INICIO;
+const duracion = (ms) => `${Math.floor(ms / 60000)} min ${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')} s`;
+/** Titulo de etapa; informa cuanto tardo la anterior. */
+function titulo(t) {
+  const ahora = Date.now();
+  if (ahora - inicioEtapa > 1000 && inicioEtapa !== INICIO) console.log(`  (${duracion(ahora - inicioEtapa)})`);
+  inicioEtapa = ahora;
+  console.log(`\n=== ${t} ===`);
+}
 
 // ---------------------------------------------------------------- Configuracion
 
@@ -151,7 +163,7 @@ async function prepararDespliegue(fabric, cfg) {
 async function correrDeploy(fabric, cfg, plId, modo, extra = {}) {
   const parametros = {
     ...Object.fromEntries(PARAMETROS_DEPLOY.map((p) => [p, String(cfg[p] ?? '')])),
-    modo, paquete: cfg.paquete, prueba: '1', permitir_staging_con_tablas: cfg.permitir_staging_con_tablas ?? '0', ...extra,
+    modo, paquete: cfg.paquete, prueba: '0', permitir_staging_con_tablas: cfg.permitir_staging_con_tablas ?? '0', ...extra,
   };
   const job = await fabric.correrJob(cfg.workspace_id, plId, 'Pipeline', parametros);
   const actividades = (await fabric.call('POST',
@@ -297,7 +309,7 @@ async function main() {
   titulo('Integrador: instalacion');
   // En una reinstalacion ya se conoce la base de la app: el enlace se hace en la misma pasada.
   const enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
-  let r = await correrDeploy(fabric, cfg, pl, 'aplicar', enlaceApp);
+  let r = await correrDeploy(fabric, cfg, pl, 'aplicar', { ...enlaceApp, prueba: cfg.app_base_datos_id && flag('--prueba') ? '1' : '0' });
   console.log('  ', JSON.stringify(r.resultado));
 
   let app = null;
@@ -308,12 +320,13 @@ async function main() {
       cfg.app_base_datos_id = app.baseDatosId;
       writeFileSync(ARCHIVO, `${JSON.stringify({ ...cfg, paquete: paqueteElegido ? cfg.paquete : undefined }, null, 2)}\n`);
       titulo('Integrador: enlace con la app y prueba');
-      r = await correrDeploy(fabric, cfg, pl, 'aplicar', { app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId });
+      r = await correrDeploy(fabric, cfg, pl, 'enlazar', { app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '1' });
       console.log('  ', JSON.stringify(r.resultado));
     }
   }
 
   titulo('Listo');
+  console.log(`  Tiempo total: ${duracion(Date.now() - INICIO)}`);
   console.log(`  Integrador v${r.version} instalado en ${ws.displayName}${cfg.carpeta ? ` / ${cfg.carpeta}` : ''} (${cfg.ambiente}).`);
   if (app) {
     console.log(`  App: ${app.url}`);

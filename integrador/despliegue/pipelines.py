@@ -6,6 +6,7 @@ publican en orden, porque algunos referencian el id de otro (el orquestador invo
 """
 import base64
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 
 def pipeline_definition(content):
@@ -15,13 +16,14 @@ def pipeline_definition(content):
 
 
 def construir_pipelines(publicar, notebooks, workspace_id, conn_invoke, conn_notebook=None, lote=8,
-                        reintentos_extraccion=2):
+                        reintentos_extraccion=2, paralelo=1):
     """Publica todos los pipelines y devuelve {nombre: id}.
 
     - notebooks: {nombre: id} de las notebooks nb_int_* del workspace.
     - conn_invoke: id de la conexion FabricDataPipelines (identidad del workspace) para invocar pipelines hijos.
     - conn_notebook: id de la conexion Notebook (identidad del workspace); sin ella, las notebooks corren con la
       identidad del pipeline.
+    - paralelo: publicaciones simultaneas (los pipelines que no dependen entre si se publican a la vez).
     - lote: tablas en paralelo en el ForEach del orquestador (Fabric no admite que sea dinamico; 8 segun la prueba
       escalonada, multiorigen.md seccion 7).
     """
@@ -224,9 +226,12 @@ def construir_pipelines(publicar, notebooks, workspace_id, conn_invoke, conn_not
         },
     }
 
-    for nombre, cuerpo in EXTRACTORES.items():
-        pl_ext = {"properties": {**cuerpo, "parameters": {"tabla": {"type": "object"}}}}
-        ids[nombre] = publicar(nombre, cuerpo["description"][:250], pl_ext)
+    # Los extractores no dependen entre si: se publican a la vez.
+    with ThreadPoolExecutor(max_workers=paralelo) as ex:
+        futuros = {nombre: ex.submit(publicar, nombre, cuerpo["description"][:250],
+                                     {"properties": {**cuerpo, "parameters": {"tabla": {"type": "object"}}}})
+                   for nombre, cuerpo in EXTRACTORES.items()}
+    ids.update({n: f.result() for n, f in futuros.items()})
 
     # InvokeFabricPipeline expone el pipelineReturnValue del hijo en output.properties.returnValue.
     # Si un extractor no lo devuelve, llega -1 y la reconciliacion de nb_int_procesar_tabla falla con log.
@@ -340,7 +345,7 @@ def construir_pipelines(publicar, notebooks, workspace_id, conn_invoke, conn_not
         "variables": {"fecha_proceso": {"type": "String"}, "trigger_type": {"type": "String"},
                       "hora_desde": {"type": "String"}, "hora_hasta": {"type": "String"}}}}
 
-    ids["pl_int_orquestador"] = publicar("pl_int_orquestador", "Orquestador del pipeline integrador", pl_orq)
+    pendientes = {"pl_int_orquestador": ("Orquestador del pipeline integrador", pl_orq)}
 
     # Mantenimiento envuelto en un pipeline: una notebook programada directamente corre con el duenio de la programacion;
     # dentro de un pipeline corre con la identidad del workspace (CONN_NOTEBOOK).
@@ -352,7 +357,7 @@ def construir_pipelines(publicar, notebooks, workspace_id, conn_invoke, conn_not
             "trigger_type": p_expr(f"@if(contains({TRIG}, 'manual'), 'MANUAL', 'SCHEDULED')"),
         })],
         "parameters": {"dry_run": {"type": "string", "defaultValue": "0"}}}}
-    ids["pl_int_mantenimiento"] = publicar("pl_int_mantenimiento", "Mantenimiento del pipeline integrador", pl_mant)
+    pendientes["pl_int_mantenimiento"] = ("Mantenimiento del pipeline integrador", pl_mant)
 
     # Identidad de ejecucion: la app lo lanza para verificar o cambiar el service principal y para programar el
     # orquestador a nombre del SP (multiorigen.md, seccion 14). La notebook corre con la WI y opera como el SP.
@@ -373,5 +378,9 @@ def construir_pipelines(publicar, notebooks, workspace_id, conn_invoke, conn_not
                        "prefijos": {"type": "string", "defaultValue": "pl_int_"},
                        "pipeline_programar": {"type": "string", "defaultValue": ""},
                        "horas": {"type": "string", "defaultValue": "[]"}}}}
-    ids["pl_int_identidad"] = publicar("pl_int_identidad", "Identidad de ejecucion del pipeline integrador", pl_ident)
+    pendientes["pl_int_identidad"] = ("Identidad de ejecucion del pipeline integrador", pl_ident)
+    # Orquestador, mantenimiento e identidad solo dependen de lo ya publicado: van a la vez.
+    with ThreadPoolExecutor(max_workers=paralelo) as ex:
+        futuros = {n: ex.submit(publicar, n, d, c) for n, (d, c) in pendientes.items()}
+    ids.update({n: f.result() for n, f in futuros.items()})
     return {k: v for k, v in ids.items() if k.startswith("pl_int_")}

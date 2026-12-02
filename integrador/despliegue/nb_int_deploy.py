@@ -1,5 +1,6 @@
 # CELL PARAMETERS
-modo = "plan"                  # plan: solo muestra lo que haria | aplicar: lo hace (si no hay conflictos)
+modo = "plan"                  # plan: muestra lo que haria | aplicar: lo hace (si no hay conflictos) | enlazar: solo
+                               # crea los shortcuts a la app y prueba (despues de instalar la app)
 paquete = "https://github.com/PiConsulting/integrador-fabric-v2/archive/refs/heads/main.zip"  # zip del repo: URL o ruta abfss://
 ambiente = "DEV"               # DEV o PROD
 carpeta = "Integrador"         # carpeta del workspace donde van los items nuevos ("" = raiz)
@@ -37,6 +38,7 @@ import sys
 import time
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import notebookutils
@@ -44,6 +46,7 @@ import requests
 
 API = "https://api.fabric.microsoft.com/v1"
 ONELAKE = "onelake.dfs.fabric.microsoft.com"
+PARALELO = 6  # publicaciones simultaneas en la API de Fabric
 WS = notebookutils.runtime.context["currentWorkspaceId"]
 SUBCARPETAS = {"despliegue": "00_despliegue", "datos": "01_datos", "orquestacion": "02_orquestacion",
                "extractores": "03_extractores", "notebooks": "04_notebooks", "configuracion": "05_configuracion"}
@@ -148,8 +151,8 @@ def descargar_paquete():
 
 # CELL
 # ---------- Relevamiento y plan ----------
-if modo not in ("plan", "aplicar"):
-    raise ValueError("modo debe ser plan o aplicar")
+if modo not in ("plan", "aplicar", "enlazar"):
+    raise ValueError("modo debe ser plan, aplicar o enlazar")
 if ambiente not in ("DEV", "PROD"):
     raise ValueError("ambiente debe ser DEV o PROD")
 
@@ -326,8 +329,69 @@ if modo == "plan" or conflictos:
                                             "plan": plan, "avisos": avisos}, ensure_ascii=False))
 
 # CELL
-# ---------- Aplicacion ----------
+# ---------- Enlace con la app, prueba y registro (los usan aplicar y enlazar) ----------
 inicio = datetime.utcnow()
+resultado = {}
+
+
+def correr(item_id, tipo, parametros=None, limite_min=30):
+    cuerpo = {"executionData": {"parameters": parametros}} if parametros else {}
+    r = requests.post(f"{API}/workspaces/{WS}/items/{item_id}/jobs/instances?jobType={tipo}", headers=usuario.h,
+                      json=cuerpo, timeout=60)
+    if r.status_code != 202:
+        raise RuntimeError(f"No se pudo lanzar el job: {r.status_code} {r.text[:300]}")
+    loc = r.headers["Location"]
+    for _ in range(limite_min * 4):
+        time.sleep(15)
+        j = requests.get(loc, headers=usuario.h, timeout=60).json()
+        if j.get("status") in ("Completed", "Failed", "Cancelled", "Deduped"):
+            return j
+    return {"status": "Timeout"}
+
+
+
+def enlazar_app(id_control):
+    """Shortcuts app_* de lh_control a las tablas de la base de la app."""
+    for nombre, tabla in APP_TABLAS.items():
+        usuario.call("POST", f"/workspaces/{WS}/items/{id_control}/shortcuts?shortcutConflictPolicy=CreateOrOverwrite",
+                     {"path": "Tables/dbo", "name": nombre, "target": {"oneLake": {
+                         "workspaceId": app_workspace_id, "itemId": app_base_datos_id, "path": f"Tables/dbo/{tabla}"}}})
+    return len(APP_TABLAS)
+
+
+def probar():
+    """Mantenimiento en simulacion: ejercita pipeline, notebooks, identidades y la lectura de las tablas de la app."""
+    j = correr(existente("pl_int_mantenimiento", "DataPipeline")["id"], "Pipeline", {"dry_run": "1"})
+    return j.get("status")
+
+
+def terminar(id_control):
+    """Registra la instalacion en lh_control y sale con el resultado."""
+    fila = [(str(uuid.uuid4()), version, paquete, ambiente, claims(usuario.h["Authorization"][7:]).get("upn", ""),
+             inicio, datetime.utcnow(), json.dumps({"modo": modo, "plan": plan, "avisos": avisos, "resultado": resultado},
+                                                   ensure_ascii=False))]
+    (spark.createDataFrame(fila, "id string, version string, paquete string, ambiente string, instalado_por string, "
+                                 "inicio timestamp, fin timestamp, detalle string")
+     .write.format("delta").mode("append")
+     .save(f"abfss://{WS}@{ONELAKE}/{id_control}/Tables/dbo/t_int_instalacion"))
+    print("\nINSTALACION OK", json.dumps(resultado, ensure_ascii=False))
+    for a in avisos:
+        print("  AVISO:", a)
+    notebookutils.notebook.exit(json.dumps({"estado": "OK", "version": version, "resultado": resultado,
+                                            "avisos": avisos}, ensure_ascii=False))
+
+
+if modo == "enlazar":
+    control = existente(lh_control, "Lakehouse")
+    if control is None or not (app_workspace_id.strip() and app_base_datos_id.strip()):
+        raise ValueError("enlazar necesita el integrador instalado y app_workspace_id / app_base_datos_id")
+    resultado["shortcuts"] = enlazar_app(control["id"])
+    if prueba == "1":
+        resultado["prueba"] = probar()
+    terminar(control["id"])
+
+# CELL
+# ---------- Aplicacion ----------
 publicador = fabric_sp or usuario
 
 
@@ -367,7 +431,9 @@ def crear_o_actualizar(cliente, nombre, tipo, sub, definicion):
     return it["id"]
 
 
-resultado = {}
+# Subcarpetas antes de publicar en paralelo (si no, dos hilos podrian crear la misma).
+for sub in SUBCARPETAS.values():
+    id_carpeta(sub)
 # 0. Rol de la identidad del workspace
 if wi_sin_rol:
     usuario.call("POST", f"/workspaces/{WS}/roleAssignments",
@@ -430,13 +496,18 @@ def id_por_nombre(nombre, tipo):
     return it["id"]
 
 
-for nombre in fuentes:
+def publicar_notebook(nombre):
     with open(os.path.join(carpeta_notebooks, f"{nombre}.py"), encoding="utf-8") as f:
         lista = [(defs_notebooks.resolver_marcadores(src, id_por_nombre), par) for src, par in defs_notebooks.celdas(f.read())]
     defs_notebooks.validar_sintaxis(lista, nombre)
     sub = SUBCARPETAS["extractores"] if nombre.startswith("nb_int_ext_") else SUBCARPETAS["notebooks"]
-    crear_o_actualizar(usuario, nombre, "Notebook", sub,
-                       defs_notebooks.notebook_definition(lista, WS, (id_lh["control"], lh_control)))
+    return crear_o_actualizar(usuario, nombre, "Notebook", sub,
+                              defs_notebooks.notebook_definition(lista, WS, (id_lh["control"], lh_control)))
+
+
+# Las notebooks no dependen entre si: se publican a la vez.
+with ThreadPoolExecutor(max_workers=PARALELO) as ex:
+    list(ex.map(publicar_notebook, fuentes))
 print("Notebooks publicadas:", len(fuentes))
 
 
@@ -448,35 +519,17 @@ def publicar(nombre, descripcion, contenido):
 
 ids_pipelines = construir_pipelines(
     publicar, {i["displayName"]: i["id"] for i in items if i["type"] == "Notebook" and i["displayName"].startswith("nb_int_")},
-    WS, ids_conexion["conexion_pipelines"], ids_conexion.get("conexion_notebook"))
+    WS, ids_conexion["conexion_pipelines"], ids_conexion.get("conexion_notebook"), paralelo=PARALELO)
 print("Pipelines publicados:", len(ids_pipelines))
 
 
 # 6. Log del integrador y shortcuts a la base de la app
-def correr(item_id, tipo, parametros=None, limite_min=30):
-    cuerpo = {"executionData": {"parameters": parametros}} if parametros else {}
-    r = requests.post(f"{API}/workspaces/{WS}/items/{item_id}/jobs/instances?jobType={tipo}", headers=usuario.h,
-                      json=cuerpo, timeout=60)
-    if r.status_code != 202:
-        raise RuntimeError(f"No se pudo lanzar el job: {r.status_code} {r.text[:300]}")
-    loc = r.headers["Location"]
-    for _ in range(limite_min * 4):
-        time.sleep(15)
-        j = requests.get(loc, headers=usuario.h, timeout=60).json()
-        if j.get("status") in ("Completed", "Failed", "Cancelled", "Deduped"):
-            return j
-    return {"status": "Timeout"}
-
 
 j = correr(existente("nb_int_setup_control", "Notebook")["id"], "RunNotebook")
 if j.get("status") != "Completed":
     raise RuntimeError(f"nb_int_setup_control termino {j.get('status')}: {(j.get('failureReason') or {}).get('message', '')[:400]}")
 if app_workspace_id.strip() and app_base_datos_id.strip():
-    for nombre, tabla in APP_TABLAS.items():
-        usuario.call("POST", f"/workspaces/{WS}/items/{id_lh['control']}/shortcuts?shortcutConflictPolicy=CreateOrOverwrite",
-                     {"path": "Tables/dbo", "name": nombre, "target": {"oneLake": {
-                         "workspaceId": app_workspace_id, "itemId": app_base_datos_id, "path": f"Tables/dbo/{tabla}"}}})
-    resultado["shortcuts"] = len(APP_TABLAS)
+    resultado["shortcuts"] = enlazar_app(id_lh["control"])
 
 # 7. Programacion del mantenimiento (a nombre del service principal)
 if hora_mantenimiento.strip():
@@ -491,21 +544,9 @@ if hora_mantenimiento.strip():
 
 # 8. Prueba: mantenimiento en simulacion (necesita los shortcuts de la app)
 if prueba == "1" and "shortcuts" in resultado:
-    j = correr(ids_pipelines["pl_int_mantenimiento"], "Pipeline", {"dry_run": "1"})
-    resultado["prueba"] = j.get("status")
+    resultado["prueba"] = probar()
 elif prueba == "1":
     resultado["prueba"] = "omitida: falta enlazar la app"
 
-# 9. Registro de la instalacion en lh_int_control
-fila = [(str(uuid.uuid4()), version, paquete, ambiente, claims(usuario.h["Authorization"][7:]).get("upn", ""),
-         inicio, datetime.utcnow(), json.dumps({"plan": plan, "avisos": avisos, "resultado": resultado}, ensure_ascii=False))]
-(spark.createDataFrame(fila, "id string, version string, paquete string, ambiente string, instalado_por string, "
-                             "inicio timestamp, fin timestamp, detalle string")
- .write.format("delta").mode("append")
- .save(f"abfss://{WS}@{ONELAKE}/{id_lh['control']}/Tables/dbo/t_int_instalacion"))
-
-print("\nINSTALACION OK", json.dumps(resultado, ensure_ascii=False))
-for a in avisos:
-    print("  AVISO:", a)
-notebookutils.notebook.exit(json.dumps({"estado": "OK", "version": version, "resultado": resultado, "avisos": avisos},
-                                       ensure_ascii=False))
+# 9. Registro de la instalacion
+terminar(id_lh["control"])
