@@ -49,6 +49,10 @@ npm run instalar -- <nombre-instalacion> --plan   # solo muestra lo que haría
 3. Despliega la app desde una copia propia de la instalación (`instalaciones/<nombre>/app/`), con sus administradores y su marca, y la enlaza con el integrador.
 4. Corre el mantenimiento en simulación como prueba.
 
+**Tiempos medidos** (workspace de prueba, capacidad F32): instalación nueva completa, unos 19 minutos (de los cuales unos 9 son los dos despliegues de la app); actualización con app, unos 10 minutos.
+
+**Nombre de la app:** si se borra una app, Fabric reserva su nombre por un tiempo y un despliegue con el mismo nombre falla con *409 Conflict*. Esperar o elegir otro nombre (`app.nombre_item`).
+
 La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` (no se versiona). Para actualizar, se corre el mismo comando con una versión nueva del paquete. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
 
 ## Datos de cada instalación

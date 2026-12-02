@@ -252,7 +252,7 @@ async function desplegarApp(fabric, cfg, token, tenant) {
       ejecutar(`npx rayfin up --workspace-id ${ws} --item-name ${app.nombre_item} --yes`, destino,
         { RAYFIN_TOKEN: token, RAYFIN_TENANT_ID: tenant, RAYFIN_WORKSPACE_ID: ws });
     } catch (e) {
-      throw new Error(`${e.message}\n  Si el error es 409 Conflict: Fabric todavia reserva el nombre ${app.nombre_item} de una app "
+      throw new Error(`${e.message}\n  Si el error es 409 Conflict: Fabric todavia reserva el nombre ${app.nombre_item} de una app `
         + 'borrada hace poco. Esperar o usar otro nombre (app.nombre_item en instalacion.json).');
     }
   };
