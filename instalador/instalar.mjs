@@ -70,6 +70,9 @@ const PREGUNTAS = [
   ['zona_horaria', 'Zona horaria (IANA)', 'America/Argentina/Buenos_Aires'],
   ['zona_horaria_fabric', 'La misma zona, con el nombre de Windows', 'Argentina Standard Time'],
   ['app.instalar', 'Instalar la app (s/n)', 's', (v) => ['s', 'n'].includes(v)],
+  ['app_externa.workspace_id', 'Workspace donde esta instalada la app de la empresa (vacio = sin app por ahora)', '',
+    (v) => !v || GUID.test(v)],
+  ['app_externa.nombre_item', 'Nombre del item de esa app', 'app_int_integrador'],
   ['app.nombre_item', 'Nombre del item de la app', 'app_int_integrador'],
   ['app.admins', 'Emails de los administradores de la app (separados por coma)', ''],
   ['app.workspace_otro_ambiente', 'Workspace del otro ambiente, para ver su log en Monitoreo (vacio = solo este)', '',
@@ -99,6 +102,9 @@ async function configuracion() {
   console.log(`Configuracion de la instalacion "${nombre}" (Enter = valor entre corchetes).`);
   for (const [clave, texto, porDefecto, valido] of PREGUNTAS) {
     if (clave.startsWith('app.') && clave !== 'app.instalar' && leer(cfg, 'app.instalar') === 'n') continue;
+    // Sin app propia (por ejemplo DEV), el integrador lee las tablas de la app instalada en otro workspace.
+    if (clave.startsWith('app_externa.') && leer(cfg, 'app.instalar') !== 'n') continue;
+    if (clave === 'app_externa.nombre_item' && !leer(cfg, 'app_externa.workspace_id')) continue;
     const actual = leer(cfg, clave) ?? porDefecto;
     for (;;) {
       const v = ((await rl.question(`  ${texto} [${actual}]: `)).trim() || actual).trim();
@@ -238,10 +244,20 @@ async function desplegarApp(fabric, cfg, token, tenant) {
     return id;
   };
   // Monitoreo lee el log de DEV y de PROD; sin el otro workspace, los dos conectores apuntan a este.
-  const otro = app.workspace_otro_ambiente || ws;
+  let otro = app.workspace_otro_ambiente || ws;
+  let endpointOtro = null;
+  if (otro !== ws) {
+    try {
+      endpointOtro = await endpointLog(otro);
+    } catch (e) {
+      console.log(`  AVISO: no se puede leer el log del otro ambiente (${e.message}). Monitoreo muestra solo este; `
+        + 'volver a correr el instalador cuando el otro ambiente este instalado.');
+      otro = ws;
+    }
+  }
   const logs = {
     [cfg.ambiente]: { ws, endpoint: await endpointLog(ws) },
-    [cfg.ambiente === 'PROD' ? 'DEV' : 'PROD']: { ws: otro, endpoint: otro === ws ? null : await endpointLog(otro) },
+    [cfg.ambiente === 'PROD' ? 'DEV' : 'PROD']: { ws: otro, endpoint: endpointOtro },
   };
   for (const l of Object.values(logs)) l.endpoint ??= logs[cfg.ambiente].endpoint;
 
@@ -293,6 +309,18 @@ async function desplegarApp(fabric, cfg, token, tenant) {
   return { url: urlActual(), baseDatosId: base.id };
 }
 
+/** Base de datos de la app instalada en otro workspace (la de PROD, para un integrador de DEV). */
+async function enlaceAppExterna(fabric, externa) {
+  const nombreItem = externa.nombre_item || 'app_int_integrador';
+  const bases = await fabric.lista(`/workspaces/${externa.workspace_id}/items?type=SQLDatabase`);
+  const base = bases.find((i) => i.displayName === nombreItem);
+  if (!base) {
+    throw new Error(`No se encontro la base de datos de la app ${nombreItem} en el workspace ${externa.workspace_id}: `
+      + 'instalar primero el ambiente que lleva la app');
+  }
+  return { app_workspace_id: externa.workspace_id, app_base_datos_id: base.id };
+}
+
 // ---------------------------------------------------------------- Principal
 
 async function main() {
@@ -328,8 +356,9 @@ async function main() {
 
   titulo('Integrador: instalacion');
   // En una reinstalacion ya se conoce la base de la app: el enlace se hace en la misma pasada.
-  const enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
-  let r = await correrDeploy(fabric, cfg, pl, 'aplicar', { ...enlaceApp, prueba: cfg.app_base_datos_id && flag('--prueba') ? '1' : '0' });
+  let enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
+  if (cfg.app?.instalar === 'n' && cfg.app_externa?.workspace_id) enlaceApp = await enlaceAppExterna(fabric, cfg.app_externa);
+  let r = await correrDeploy(fabric, cfg, pl, 'aplicar', { ...enlaceApp, prueba: enlaceApp.app_base_datos_id && flag('--prueba') ? '1' : '0' });
   console.log('  ', JSON.stringify(r.resultado));
 
   let app = null;

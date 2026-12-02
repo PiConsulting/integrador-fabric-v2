@@ -8,7 +8,7 @@ Pipeline integrador de ingesta para Microsoft Fabric, guiado por metadata: lleva
 
 | Carpeta | Contenido |
 |---|---|
-| [`docs/`](./docs) | Diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) |
+| [`docs/`](./docs) | Instalación ([instalacion.md](./docs/instalacion.md)), diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) |
 | [`integrador/`](./integrador) | Notebooks y pipelines del integrador, y scripts para publicarlos en Fabric |
 | [`app_integrador/`](./app_integrador) | Fabric App (Rayfin): alta de tablas para desarrolladores, monitoreo y administración |
 
@@ -54,6 +54,8 @@ npm run instalar -- <nombre-instalacion> --plan   # solo muestra lo que haría
 **Nombre de la app:** si se borra una app, Fabric reserva su nombre por un tiempo y un despliegue con el mismo nombre falla con *409 Conflict*. Esperar o elegir otro nombre (`app.nombre_item`).
 
 La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` (no se versiona). Para actualizar, se corre el mismo comando con una versión nueva del paquete. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
+
+**Paso a paso, requisitos previos detallados, instalación con DEV y PROD, conflictos y actualización:** [docs/instalacion.md](./docs/instalacion.md).
 
 ## Datos de cada instalación
 
