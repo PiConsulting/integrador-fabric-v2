@@ -266,6 +266,7 @@ async function desplegarApp(fabric, cfg, token, tenant) {
 async function main() {
   console.log(`Instalador del integrador v${VERSION}`);
   const cfg = await configuracion();
+  const paqueteElegido = Boolean(cfg.paquete);
   cfg.paquete = cfg.paquete || (await paquete());
 
   titulo('Inicio de sesion');
@@ -294,16 +295,22 @@ async function main() {
   if (!(await confirmar('\nAplicar el plan?'))) return;
 
   titulo('Integrador: instalacion');
-  let r = await correrDeploy(fabric, cfg, pl, 'aplicar');
+  // En una reinstalacion ya se conoce la base de la app: el enlace se hace en la misma pasada.
+  const enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
+  let r = await correrDeploy(fabric, cfg, pl, 'aplicar', enlaceApp);
   console.log('  ', JSON.stringify(r.resultado));
 
   let app = null;
   if (cfg.app?.instalar === 's' && !flag('--sin-app')) {
     titulo('App');
     app = await desplegarApp(fabric, cfg, await token(), claims.tid);
-    titulo('Integrador: enlace con la app y prueba');
-    r = await correrDeploy(fabric, cfg, pl, 'aplicar', { app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId });
-    console.log('  ', JSON.stringify(r.resultado));
+    if (app.baseDatosId !== cfg.app_base_datos_id) {
+      cfg.app_base_datos_id = app.baseDatosId;
+      writeFileSync(ARCHIVO, `${JSON.stringify({ ...cfg, paquete: paqueteElegido ? cfg.paquete : undefined }, null, 2)}\n`);
+      titulo('Integrador: enlace con la app y prueba');
+      r = await correrDeploy(fabric, cfg, pl, 'aplicar', { app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId });
+      console.log('  ', JSON.stringify(r.resultado));
+    }
   }
 
   titulo('Listo');
