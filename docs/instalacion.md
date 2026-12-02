@@ -7,7 +7,7 @@ Guía para instalar o actualizar el integrador y su app en los workspaces de una
 | Escenario | Qué se instala | Cuándo |
 |---|---|---|
 | **Un solo workspace** | Integrador como PROD y la app en el mismo workspace | Empresas chicas o primera etapa. La app oculta todo lo de DEV |
-| **DEV y PROD** | Integrador en cada workspace; **una sola app**, en el de PROD, que administra los dos | Cuando hay que probar tablas antes de producción |
+| **DEV y PROD** | Integrador en cada workspace; **una sola app**, en el de PROD, que administra los dos. Se instalan juntos, en una corrida | Cuando hay que probar tablas antes de producción |
 
 Un workspace es un ambiente: el ambiente (`DEV` o `PROD`) queda en `vl_int_config` del workspace. Siempre hay una sola app por empresa.
 
@@ -43,17 +43,23 @@ Cada instalación guarda sus respuestas con un nombre (por ejemplo `empresa-prod
 
 ### 3.1 Un solo workspace
 
-Una instalación: ambiente **Producción**, instalar la app **Sí**, sin workspace del otro ambiente.
+Una instalación con **Solo producción** e instalar la app **Sí**, sin workspace del otro ambiente.
 
 ### 3.2 DEV y PROD
 
-El orden importa: el integrador de DEV lee las tablas de la base de la app, que vive en PROD.
+Una instalación con **Desarrollo y producción**: se eligen los dos workspaces y todo se hace en una pasada.
 
-1. **PROD, con la app** (instalación `<empresa>-prod`): ambiente Producción, instalar la app Sí. Si DEV todavía no existe, sin workspace del otro ambiente.
-2. **DEV, sin app** (instalación `<empresa>-dev`): ambiente Desarrollo, instalar la app No y, como workspace de la app, el de PROD. El instalador crea los shortcuts `app_*` de DEV hacia la base de la app de PROD. La identidad del workspace de DEV necesita leer esa base: rol **Viewer** en el workspace de PROD o permiso de lectura sobre la base de la app.
-3. **PROD otra vez, para ver el log de DEV:** elegir la instalación `<empresa>-prod`, cargar el workspace de DEV como workspace del otro ambiente e instalar. Es una actualización (unos 10 minutos).
+1. **Plan** de los dos workspaces en paralelo, en una sola tabla con la columna Ambiente.
+2. **Integrador** en PROD y en DEV, en paralelo.
+3. **Identidad de DEV:** se le asigna rol **Viewer** en el workspace de PROD, porque el integrador de DEV lee las tablas de la base de la app de PROD. Con Viewer ve los items de PROD (también Silver); si eso no es aceptable, quitar el rol y dar permiso de lectura solo sobre la base de la app.
+4. **App**, una vez, en PROD, con Monitoreo conectado al log de los dos.
+5. **Enlace** de los dos integradores con la app y prueba de humo en cada uno.
 
-> El enlace de DEV con una app de otro workspace todavía no se probó de punta a punta: verificar en el paso 4 que la app vea las corridas de DEV.
+Una instalación nueva de los dos tarda casi lo mismo que una de un solo workspace, porque lo que corre en Fabric va en paralelo. Las conexiones de DEV son las mismas de PROD salvo que se elijan otras.
+
+> El modo de los dos ambientes se probó con la API de Fabric simulada, todavía no en un tenant real: verificar en el paso 4 que la app vea las corridas de DEV.
+
+**Agregar DEV a una instalación de un solo workspace:** elegir la instalación, cambiar a **Desarrollo y producción**, elegir el workspace de DEV e instalar. PROD se actualiza y DEV se instala.
 
 ### 3.3 Qué responder
 
@@ -114,7 +120,7 @@ En consola, desde un clon: `--sin-app` (solo el integrador), `--prueba` (corre e
 | Las notebooks fallan con 403 al escribir | La identidad del workspace no tiene rol. El plan le asigna Contributor; si no pudo (requiere Admin), asignarlo a mano |
 | El pipeline falla al invocar subpipelines o notebooks | El SP no tiene permiso User en las conexiones 6 o 7 |
 | Una programación no corre | Las programaciones corren como su dueño. Desde la app, **Ambientes → Aplicar** las recrea a nombre del SP |
-| Monitoreo no muestra el otro ambiente | Falta el workspace del otro ambiente en la instalación de PROD (paso 3 de 3.2) o falta cargar el ambiente en **Ambientes** |
+| Monitoreo no muestra el otro ambiente | La instalación no es de **Desarrollo y producción**, o falta cargar el ambiente en la página **Ambientes** de la app |
 
 ## 8. Desinstalar
 

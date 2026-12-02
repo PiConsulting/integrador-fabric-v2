@@ -40,7 +40,8 @@ const ctxBase = {
 const PREGUNTAS = [
   ['workspace_id', 'Id del workspace donde se instala (GUID, se ve en la URL de Fabric)'],
   ['carpeta', 'Carpeta del workspace para los items nuevos (vacio = raiz)'],
-  ['ambiente', 'Ambiente (DEV o PROD)'],
+  ['ambiente', 'Ambiente (PROD, DEV o DEV_PROD = los dos en una pasada)'],
+  ['workspace_id_dev', 'Id del workspace de desarrollo (el de arriba es el de produccion y lleva la app)'],
   ['lh_bronze', 'Lakehouse Bronze (si existe se usa; si no, se crea)'],
   ['lh_silver', 'Lakehouse Silver'],
   ['lh_control', 'Lakehouse de control del integrador'],
@@ -85,7 +86,11 @@ async function configuracion() {
   console.log(`Configuracion de la instalacion "${nombre}" (Enter = valor entre corchetes).`);
   for (;;) {
     for (const [clave, texto] of PREGUNTAS) {
+      const doble = leer(cfg, 'ambiente') === 'DEV_PROD';
+      if (doble) escribir(cfg, 'app.instalar', 's');
       const conApp = leer(cfg, 'app.instalar') !== 'n';
+      if (clave === 'workspace_id_dev' && !doble) continue;
+      if (doble && ['app.instalar', 'app.workspace_otro_ambiente'].includes(clave)) continue;
       if (clave.startsWith('app.') && clave !== 'app.instalar' && !conApp) continue;
       if (clave.startsWith('app_externa.') && conApp) continue;
       if (clave === 'app_externa.nombre_item' && !leer(cfg, 'app_externa.workspace_id')) continue;
@@ -122,7 +127,7 @@ async function main() {
 
   const { plId, plan } = await planificar(ctx);
   for (const p of plan.plan ?? []) {
-    console.log(`  ${p.accion.padEnd(28)} ${p.tipo.padEnd(16)} ${p.objeto.padEnd(28)} ${p.detalle ?? ''}`);
+    console.log(`  ${(p.ambiente ? `[${p.ambiente}] ` : '') + p.accion.padEnd(28)} ${p.tipo.padEnd(16)} ${p.objeto.padEnd(28)} ${p.detalle ?? ''}`);
   }
   for (const a of plan.avisos ?? []) console.log(`  AVISO: ${a}`);
   if (plan.estado === 'CONFLICTOS') {

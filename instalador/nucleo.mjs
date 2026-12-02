@@ -72,7 +72,11 @@ export function validarConfig(cfg) {
   const e = {};
   const req = (k, v, msg) => { if (!v) e[k] = msg; };
   if (!GUID.test(cfg.workspace_id ?? '')) e.workspace_id = 'Elegí el workspace donde se instala.';
-  if (!['DEV', 'PROD'].includes(cfg.ambiente)) e.ambiente = 'DEV o PROD.';
+  if (!['DEV', 'PROD', 'DEV_PROD'].includes(cfg.ambiente)) e.ambiente = 'DEV, PROD o los dos.';
+  if (cfg.ambiente === 'DEV_PROD') {
+    if (!GUID.test(cfg.workspace_id_dev ?? '')) e.workspace_id_dev = 'Elegí el workspace de desarrollo.';
+    else if (cfg.workspace_id_dev === cfg.workspace_id) e.workspace_id_dev = 'Tiene que ser otro workspace que el de producción.';
+  }
   for (const k of ['lh_bronze', 'lh_silver', 'lh_control']) {
     if (!/^[A-Za-z][A-Za-z0-9_]{0,255}$/.test(cfg[k] ?? '')) e[k] = 'Letras, números y _; empieza con letra.';
   }
@@ -85,7 +89,7 @@ export function validarConfig(cfg) {
   }
   if (cfg.sp_secreto_tenant && !SECRETO.test(cfg.sp_secreto_tenant)) e.sp_secreto_tenant = 'Nombre del secreto (letras, números y guiones).';
   if (cfg.hora_mantenimiento && !HORA.test(cfg.hora_mantenimiento)) e.hora_mantenimiento = 'Formato HH:mm.';
-  if (cfg.app?.instalar === 's') {
+  if (cfg.app?.instalar === 's' || cfg.ambiente === 'DEV_PROD') {
     if (!/^[A-Za-z][A-Za-z0-9_]{0,100}$/.test(cfg.app.nombre_item ?? '')) e['app.nombre_item'] = 'Letras, números y _.';
     const admins = (cfg.app.admins ?? '').split(',').map((x) => x.trim()).filter(Boolean);
     if (!admins.length || admins.some((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) {
@@ -340,31 +344,106 @@ async function enlaceAppExterna(fabric, externa) {
 
 // ---------------------------------------------------------------- Flujo
 
+export const AMBIENTES = ['PROD', 'DEV', 'DEV_PROD'];
+const esDoble = (cfg) => cfg.ambiente === 'DEV_PROD';
+
+/**
+ * Configuracion efectiva de un ambiente. En DEV_PROD la instalacion lleva los dos workspaces: PROD tiene la app y ve
+ * el log de DEV; DEV no tiene app y lee las tablas de la de PROD. Las conexiones de DEV, si estan vacias, son las de PROD.
+ */
+export function cfgAmbiente(cfg, amb) {
+  if (!esDoble(cfg)) return cfg;
+  const c = structuredClone(cfg);
+  for (const k of ['workspace_id_dev', 'conexion_pipelines_dev', 'conexion_notebook_dev']) delete c[k];
+  if (amb === 'PROD') {
+    c.ambiente = 'PROD';
+    c.app = { ...c.app, instalar: 's', workspace_otro_ambiente: cfg.workspace_id_dev };
+  } else {
+    c.ambiente = 'DEV';
+    c.workspace_id = cfg.workspace_id_dev;
+    c.conexion_pipelines = cfg.conexion_pipelines_dev || cfg.conexion_pipelines;
+    c.conexion_notebook = cfg.conexion_notebook_dev || cfg.conexion_notebook;
+    c.app = { instalar: 'n' };
+    c.app_externa = { workspace_id: cfg.workspace_id, nombre_item: cfg.app?.nombre_item };
+  }
+  return c;
+}
+
+/** Log con el ambiente adelante, para distinguir las dos ramas que corren en paralelo. */
+const conPrefijo = (ctx, amb) => (t, tipo) => ctx.log(`[${amb}] ${t}`, tipo);
+
+/**
+ * La identidad del workspace de DEV lee, por los shortcuts app_*, la base de la app que esta en PROD: necesita un rol
+ * en el workspace de PROD. Devuelve { id, rol } (rol null = no tiene) o null si DEV no tiene identidad.
+ */
+async function accesoDevAProd(fabric, cfg) {
+  const wi = (await fabric.call('GET', `/workspaces/${cfg.workspace_id_dev}`)).workspaceIdentity;
+  if (!wi?.servicePrincipalId) return null;
+  const roles = await fabric.lista(`/workspaces/${cfg.workspace_id}/roleAssignments`);
+  const r = roles.find((x) => (x.principal?.id ?? '').toLowerCase() === wi.servicePrincipalId.toLowerCase());
+  return { id: wi.servicePrincipalId, rol: r?.role ?? null };
+}
+
 /**
  * ctx: { nombre, cfg, sesion, log(texto, tipo?), etapa(titulo), aviso(texto) }. Agrega ctx.fabric.
  * Sube nb_int_deploy, la corre en modo plan y devuelve { plId, plan } (plan.estado PLAN o CONFLICTOS).
+ * En DEV_PROD planifica los dos workspaces en paralelo: plId es { PROD, DEV } y cada fila del plan lleva su ambiente.
  */
 export async function planificar(ctx) {
   ctx.fabric ??= new Fabric(ctx.sesion.token);
   // El zip no se guarda en la configuracion: cada version del instalador usa su release.
   ctx.paquete = ctx.cfg.paquete || (await paquete(ctx.log));
   ctx.etapa('Plan');
-  ctx.log('Subiendo nb_int_deploy al workspace...');
-  const plId = await prepararDespliegue(ctx.fabric, ctx.cfg);
-  ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
-  const plan = await correrDeploy(ctx.fabric, ctx.cfg, plId, 'plan', { paquete: ctx.paquete });
-  return { plId, plan };
+  if (!esDoble(ctx.cfg)) {
+    ctx.log('Subiendo nb_int_deploy al workspace...');
+    const plId = await prepararDespliegue(ctx.fabric, ctx.cfg);
+    ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
+    const plan = await correrDeploy(ctx.fabric, ctx.cfg, plId, 'plan', { paquete: ctx.paquete });
+    return { plId, plan };
+  }
+  const ramas = await Promise.all(['PROD', 'DEV'].map(async (amb) => {
+    const log = conPrefijo(ctx, amb);
+    const c = cfgAmbiente(ctx.cfg, amb);
+    log('Subiendo nb_int_deploy al workspace...');
+    const plId = await prepararDespliegue(ctx.fabric, c);
+    log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
+    return { amb, plId, plan: await correrDeploy(ctx.fabric, c, plId, 'plan', { paquete: ctx.paquete }) };
+  }));
+  const filas = ramas.flatMap((r) => (r.plan.plan ?? []).map((p) => ({ ...p, ambiente: r.amb })));
+  const avisos = ramas.flatMap((r) => (r.plan.avisos ?? [])
+    .filter((a) => !a.startsWith('Sin app_workspace_id'))
+    .map((a) => `[${r.amb}] ${a}`));
+  const acceso = await accesoDevAProd(ctx.fabric, ctx.cfg);
+  if (!acceso) {
+    filas.push({ ambiente: 'DEV', objeto: 'identidad del workspace', tipo: 'Identidad', accion: 'conflicto',
+      detalle: 'el workspace de DEV no tiene identidad: crearla en Workspace settings → Workspace identity' });
+  } else {
+    filas.push({ ambiente: 'PROD', objeto: 'identidad del workspace de DEV', tipo: 'Identidad',
+      accion: acceso.rol ? 'usar existente' : 'asignar Viewer',
+      detalle: acceso.rol ? `rol ${acceso.rol}` : 'lee la base de la app de PROD (shortcuts app_* de DEV); con Viewer ve los items de PROD' });
+  }
+  const conflictos = filas.some((p) => p.accion === 'conflicto');
+  const version = ramas[0].plan.version;
+  return {
+    plId: Object.fromEntries(ramas.map((r) => [r.amb, r.plId])),
+    plan: { estado: conflictos ? 'CONFLICTOS' : 'PLAN', version, plan: filas, avisos },
+  };
 }
 
 /**
  * Aplica el plan, despliega la app y la enlaza. opciones: { sinApp, prueba } (prueba: correr el mantenimiento en
  * simulacion; por defecto, solo en la primera instalacion). Devuelve el resumen.
  */
-export async function aplicar(ctx, plId, { sinApp = false, prueba } = {}) {
-  const { cfg, fabric } = ctx;
+export async function aplicar(ctx, plId, opciones = {}) {
   const avisos = [];
   const aviso = ctx.aviso;
   ctx.aviso = (t) => { avisos.push(t); aviso(t); };
+  const r = esDoble(ctx.cfg) ? await aplicarDoble(ctx, plId, opciones) : await aplicarUno(ctx, plId, opciones);
+  return { ...r, avisos };
+}
+
+async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
+  const { cfg, fabric } = ctx;
   const conPrueba = prueba ?? !cfg.app_base_datos_id;
 
   ctx.etapa('Integrador');
@@ -388,5 +467,49 @@ export async function aplicar(ctx, plId, { sinApp = false, prueba } = {}) {
     }
   }
   for (const a of r.avisos ?? []) ctx.aviso(a);
-  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null, avisos };
+  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null };
+}
+
+/** DEV y PROD en una pasada: integradores en paralelo, la app una vez (con los dos logs) y el enlace de los dos. */
+async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
+  const { cfg, fabric } = ctx;
+  const conPrueba = prueba ?? !cfg.app_base_datos_id;
+  const ambos = (fn) => Promise.all(['PROD', 'DEV'].map((amb) => fn(amb, cfgAmbiente(cfg, amb), conPrefijo(ctx, amb))));
+  const avisosDeploy = [];
+
+  ctx.etapa('Integrador en PROD y DEV');
+  const enlace = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
+  let r = await ambos(async (amb, c, log) => {
+    log('Creando o actualizando lakehouses, environments, notebooks y pipelines...');
+    const res = await correrDeploy(fabric, c, plId[amb], 'aplicar', { paquete: ctx.paquete, ...enlace, prueba: enlace.app_base_datos_id && conPrueba ? '1' : '0' });
+    log(`Resultado: ${JSON.stringify(res.resultado)}`);
+    return res;
+  });
+  const acceso = await accesoDevAProd(fabric, cfg);
+  if (acceso && !acceso.rol) {
+    await fabric.call('POST', `/workspaces/${cfg.workspace_id}/roleAssignments`,
+      { principal: { id: acceso.id, type: 'ServicePrincipal' }, role: 'Viewer' });
+    ctx.log('Identidad del workspace de DEV: rol Viewer en el workspace de PROD.');
+  }
+
+  let app = null;
+  if (!sinApp) {
+    ctx.etapa('App');
+    app = await desplegarApp({ ...ctx, cfg: cfgAmbiente(cfg, 'PROD') }, ctx.sesion.token, ctx.sesion.tenant);
+    if (app.baseDatosId !== cfg.app_base_datos_id) {
+      cfg.app_base_datos_id = app.baseDatosId;
+      guardarConfig(ctx.nombre, cfg);
+      ctx.etapa('Enlace con la app y prueba');
+      r = await ambos(async (amb, c, log) => {
+        log('Creando los shortcuts hacia la base de la app y corriendo el mantenimiento en simulación…');
+        const res = await correrDeploy(fabric, c, plId[amb], 'enlazar',
+          { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '1' });
+        log(`Resultado: ${JSON.stringify(res.resultado)}`);
+        return res;
+      });
+    }
+  }
+  ['PROD', 'DEV'].forEach((amb, i) => avisosDeploy.push(...(r[i].avisos ?? []).map((a) => `[${amb}] ${a}`)));
+  for (const a of avisosDeploy) ctx.aviso(a);
+  return { version: r[0].version, ambiente: 'DEV y PROD', carpeta: cfg.carpeta, app: app?.url ?? null };
 }

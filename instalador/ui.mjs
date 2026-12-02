@@ -135,6 +135,7 @@ const rutas = {
     const errores = validarConfig(cfg);
     if (Object.keys(errores).length) return { errores };
     cfg.app ??= {};
+    if (cfg.ambiente === 'DEV_PROD') cfg.app.instalar = 's';
     cfg.app.marca ??= {};
     for (const clave of ['logo', 'icono']) {
       if (archivos[clave]) cfg.app.marca[clave] = guardarImagen(nombre, clave, archivos[clave]);

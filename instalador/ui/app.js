@@ -152,7 +152,7 @@ async function abrirFormulario() {
       est.workspaces ?? api('GET', '/api/workspaces'),
       est.conexiones ?? api('GET', '/api/conexiones'),
     ]);
-    for (const ws of [est.cfg.workspace_id, est.cfg.app?.workspace_otro_ambiente, est.cfg.app_externa?.workspace_id]) {
+    for (const ws of [est.cfg.workspace_id, est.cfg.workspace_id_dev, est.cfg.app?.workspace_otro_ambiente, est.cfg.app_externa?.workspace_id]) {
       if (ws) await cargarOpciones(ws);
     }
   } catch (e) {
@@ -245,12 +245,24 @@ function pantallaFormulario() {
       est.errorCarga ? h('div', { class: 'aviso error' }, est.errorCarga) : [h('div', { class: 'girando' }), h('p', { class: 'bajada', style: 'margin-top:14px' }, 'Leyendo tus workspaces y conexiones…')]));
     return;
   }
+  const doble = cfg.ambiente === 'DEV_PROD';
   const ops = est.opciones[cfg.workspace_id] ?? {};
-  const lakehouses = ops.lakehouses ?? [];
-  const ayudaLh = (v) => (!cfg.workspace_id ? '' : ops.cargando ? 'Revisando el workspace…'
-    : lakehouses.includes(v) ? 'Existe: se usa tal cual (tiene que tener esquemas habilitados).' : 'No existe: se crea con esquemas.');
-  const conApp = cfg.app?.instalar !== 'n';
+  const opsDev = est.opciones[cfg.workspace_id_dev] ?? {};
+  const lakehouses = [...new Set([...(ops.lakehouses ?? []), ...(doble ? opsDev.lakehouses ?? [] : [])])];
+  const estadoLh = (o, v) => (o.cargando ? 'revisando…' : (o.lakehouses ?? []).includes(v) ? 'existe, se usa' : 'se crea');
+  const ayudaLh = (v) => {
+    if (!cfg.workspace_id) return '';
+    if (doble) return `PROD: ${estadoLh(ops, v)} · DEV: ${cfg.workspace_id_dev ? estadoLh(opsDev, v) : 'elegí el workspace'}.`;
+    return ops.cargando ? 'Revisando el workspace…'
+      : (ops.lakehouses ?? []).includes(v) ? 'Existe: se usa tal cual (tiene que tener esquemas habilitados).' : 'No existe: se crea con esquemas.';
+  };
+  const conApp = doble || cfg.app?.instalar !== 'n';
   const rerender = () => render();
+  const AYUDA_AMBIENTE = {
+    PROD: 'Carga las tablas habilitadas en PROD, en sus horarios. Sin DEV, la app trabaja directamente sobre PROD.',
+    DEV: 'Carga las tablas activas en DEV, a demanda. Normalmente usa la app instalada en producción.',
+    DEV_PROD: 'Instala los dos en una sola pasada: el integrador en cada workspace y la app en producción, viendo los dos.',
+  };
 
   pantalla().append(
     h('h1', { class: 'titulo' }, 'Configuración de la instalación'),
@@ -280,17 +292,22 @@ function pantallaFormulario() {
 
     h('section', { class: 'tarjeta' },
       h('h2', {}, 'Destino'),
-      h('p', { class: 'sub' }, 'Un workspace es un ambiente. Sin DEV, la app trabaja directamente sobre PROD.'),
+      h('p', { class: 'sub' }, 'Un workspace es un ambiente. La app va siempre en el de producción.'),
       h('div', { class: 'grilla' },
-        selector('Workspace', 'workspace_id', opcionesWorkspace(), {
-          vacio: 'Elegí el workspace…', ancho: true,
+        h('div', { class: 'campo ancho' },
+          h('label', {}, 'Qué se instala'),
+          segmentado([['PROD', 'Solo producción'], ['DEV', 'Solo desarrollo'], ['DEV_PROD', 'Desarrollo y producción']], cfg.ambiente,
+            (v) => { cfg.ambiente = v; rerender(); }),
+          h('div', { class: 'ayuda' }, AYUDA_AMBIENTE[cfg.ambiente])),
+        selector(doble ? 'Workspace de producción (lleva la app)' : 'Workspace', 'workspace_id', opcionesWorkspace(), {
+          vacio: 'Elegí el workspace…', ancho: !doble,
           alCambiar: async (v) => { await cargarOpciones(v); rerender(); },
         }),
-        h('div', { class: 'campo' },
-          h('label', {}, 'Ambiente'),
-          segmentado([['PROD', 'Producción'], ['DEV', 'Desarrollo']], cfg.ambiente, (v) => { cfg.ambiente = v; rerender(); }),
-          h('div', { class: 'ayuda' }, cfg.ambiente === 'PROD' ? 'Carga las tablas habilitadas en PROD, en sus horarios.' : 'Carga las tablas activas en DEV, a demanda.')),
-        campo('Carpeta', 'carpeta', { lista: ops.carpetas, ayuda: 'Lo nuevo va en subcarpetas 00_despliegue … 06_app. Vacío = raíz.' }),
+        doble && selector('Workspace de desarrollo', 'workspace_id_dev', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
+          vacio: 'Elegí el workspace…',
+          alCambiar: async (v) => { await cargarOpciones(v); rerender(); },
+        }),
+        campo('Carpeta', 'carpeta', { lista: ops.carpetas, ayuda: `Lo nuevo va en subcarpetas 00_despliegue … 06_app${doble ? ', en los dos workspaces' : ''}. Vacío = raíz.` }),
       ),
     ),
 
@@ -309,10 +326,14 @@ function pantallaFormulario() {
       h('h2', {}, 'Conexiones'),
       h('p', { class: 'sub' }, 'Las crea un administrador, con la identidad del workspace. El service principal necesita permiso User en las dos.'),
       h('div', { class: 'grilla' },
-        selector('Conexión FabricDataPipelines', 'conexion_pipelines', opcionesConexion('FabricDataPipelines'), {
+        selector(doble ? 'Conexión FabricDataPipelines (producción)' : 'Conexión FabricDataPipelines', 'conexion_pipelines', opcionesConexion('FabricDataPipelines'), {
           vacio: 'Elegí la conexión…', ayuda: 'La usa el orquestador para invocar los subpipelines.' }),
-        selector('Conexión Notebook', 'conexion_notebook', opcionesConexion('Notebook'), {
+        selector(doble ? 'Conexión Notebook (producción)' : 'Conexión Notebook', 'conexion_notebook', opcionesConexion('Notebook'), {
           vacio: 'Sin conexión (las notebooks corren como el service principal)', ayuda: 'Las notebooks corren con la identidad del workspace.' }),
+        doble && selector('Conexión FabricDataPipelines (desarrollo)', 'conexion_pipelines_dev', opcionesConexion('FabricDataPipelines'), {
+          vacio: 'La misma que producción', ayuda: 'Solo si DEV usa otra.' }),
+        doble && selector('Conexión Notebook (desarrollo)', 'conexion_notebook_dev', opcionesConexion('Notebook'), {
+          vacio: 'La misma que producción', ayuda: 'Solo si DEV usa otra.' }),
       ),
     ),
 
@@ -329,8 +350,10 @@ function pantallaFormulario() {
 
     h('section', { class: 'tarjeta' },
       h('h2', {}, 'App del integrador'),
-      h('p', { class: 'sub' }, 'Una sola app por empresa, en el workspace de producción. Desde ahí se administran DEV y PROD.'),
-      h('div', { class: 'campo', style: 'margin-bottom:16px' },
+      h('p', { class: 'sub' }, doble
+        ? 'Se instala en el workspace de producción y administra los dos ambientes; Monitoreo muestra el log de cada uno.'
+        : 'Una sola app por empresa, en el workspace de producción. Desde ahí se administran DEV y PROD.'),
+      !doble && h('div', { class: 'campo', style: 'margin-bottom:16px' },
         h('label', {}, '¿Instalar la app en este workspace?'),
         segmentado([['s', 'Sí'], ['n', 'No']], conApp ? 's' : 'n', (v) => { cfg.app.instalar = v; rerender(); })),
       conApp ? seccionApp() : seccionAppExterna(),
@@ -386,7 +409,7 @@ function seccionApp() {
     h('div', { class: 'grilla' },
       campo('Nombre del item de la app', 'app.nombre_item', { ayuda: 'Si se borró una app con este nombre hace poco, Fabric lo reserva un tiempo.' }),
       campo('Administradores', 'app.admins', { ayuda: 'Emails separados por coma.' }),
-      selector('Workspace del otro ambiente (opcional)', 'app.workspace_otro_ambiente', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
+      cfg.ambiente !== 'DEV_PROD' && selector('Workspace del otro ambiente (opcional)', 'app.workspace_otro_ambiente', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
         vacio: 'Ninguno: Monitoreo muestra solo este ambiente', ancho: true,
         ayuda: 'Para ver en Monitoreo el log del otro ambiente. Se puede agregar después.' }),
     ),
@@ -481,9 +504,10 @@ function pantallaPlan() {
   const plan = est.plan.plan ?? [];
   const conflictos = plan.filter((p) => p.accion === 'conflicto');
   const cuenta = (c) => plan.filter((p) => CLASE_ACCION(p.accion) === c).length;
+  const porAmbiente = plan.some((p) => p.ambiente);
   pantalla().append(
     h('h1', { class: 'titulo' }, conflictos.length ? 'El plan tiene conflictos' : 'Plan listo para instalar'),
-    h('p', { class: 'bajada' }, `Versión ${est.plan.version} del integrador en ${nombreWorkspace(est.cfg.workspace_id)} (${est.cfg.ambiente}).`),
+    h('p', { class: 'bajada' }, `Versión ${est.plan.version} del integrador en ${destinoTexto()}.`),
     conflictos.length
       ? h('div', { class: 'aviso error' }, `Hay ${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}: resolvelos y volvé a pedir el plan. No se aplicó nada.`)
       : h('div', { class: 'aviso ok' }, 'Sin conflictos. Revisá lo que se va a hacer y confirmá.'),
@@ -495,8 +519,9 @@ function pantallaPlan() {
         h('span', { class: 'etiqueta existente' }, `${cuenta('existente')} existentes`),
         conflictos.length > 0 && h('span', { class: 'etiqueta conflicto' }, `${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}`)),
       h('table', { class: 'tabla' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Acción'), h('th', {}, 'Tipo'), h('th', {}, 'Objeto'), h('th', {}, 'Detalle'))),
+        h('thead', {}, h('tr', {}, porAmbiente && h('th', {}, 'Ambiente'), h('th', {}, 'Acción'), h('th', {}, 'Tipo'), h('th', {}, 'Objeto'), h('th', {}, 'Detalle'))),
         h('tbody', {}, [...conflictos, ...plan.filter((p) => p.accion !== 'conflicto')].map((p) => h('tr', {},
+          porAmbiente && h('td', { class: 'nowrap' }, h('span', { class: 'etiqueta existente' }, p.ambiente ?? '')),
           h('td', { class: 'nowrap' }, h('span', { class: `etiqueta ${CLASE_ACCION(p.accion)}` }, p.accion)),
           h('td', { class: 'nowrap' }, p.tipo),
           h('td', { class: 'mono nowrap' }, p.objeto),
@@ -516,6 +541,9 @@ function pantallaPlan() {
 }
 
 const nombreWorkspace = (id) => est.workspaces?.find((w) => w.id === id)?.nombre ?? id;
+const destinoTexto = () => (est.cfg?.ambiente === 'DEV_PROD'
+  ? `${nombreWorkspace(est.cfg.workspace_id)} (PROD) y ${nombreWorkspace(est.cfg.workspace_id_dev)} (DEV)`
+  : `${nombreWorkspace(est.cfg?.workspace_id)} (${est.cfg?.ambiente})`);
 
 async function instalar() {
   try {
@@ -534,8 +562,9 @@ const inicioAplicacion = () => est.eventos.find((e) => e.tipo === 'etapa' && e.t
 const inicioPlan = () => est.eventos[0]?.en ?? est.inicio ?? Date.now();
 
 function etapasEsperadas() {
-  const conApp = est.cfg?.app?.instalar !== 'n';
-  const lista = ['Integrador'];
+  const doble = est.cfg?.ambiente === 'DEV_PROD';
+  const conApp = doble || est.cfg?.app?.instalar !== 'n';
+  const lista = [doble ? 'Integrador en PROD y DEV' : 'Integrador'];
   if (conApp) lista.push('App');
   if (conApp && est.primeraVez) lista.push('Enlace con la app y prueba');
   for (const e of est.eventos) if (e.tipo === 'etapa' && e.texto !== 'Plan' && !lista.includes(e.texto)) lista.push(e.texto);
@@ -557,6 +586,7 @@ function estadoEtapas() {
 
 const DESCRIPCION = {
   Integrador: 'Lakehouses, environments, notebooks, pipelines y programación',
+  'Integrador en PROD y DEV': 'Lakehouses, environments, notebooks, pipelines y programación, en los dos workspaces en paralelo',
   App: 'Compila y publica la app (la primera vez instala dependencias y despliega dos veces)',
   'Enlace con la app y prueba': 'Shortcuts hacia la base de la app y mantenimiento en simulación',
 };
@@ -587,7 +617,7 @@ function pantallaListo() {
     h('div', { class: 'tarjeta centro' },
       h('div', { class: 'exito' }, '✓'),
       h('h1', { class: 'titulo' }, 'Instalación terminada'),
-      h('p', { class: 'bajada', style: 'margin-bottom:0' }, `Integrador v${r.version} en ${nombreWorkspace(est.cfg.workspace_id)} (${r.ambiente}).`),
+      h('p', { class: 'bajada', style: 'margin-bottom:0' }, `Integrador v${r.version} en ${destinoTexto()}.`),
       h('dl', { class: 'datos' },
         h('dt', {}, 'Instalación'), h('dd', {}, est.nombre),
         h('dt', {}, 'Carpeta'), h('dd', {}, r.carpeta || 'raíz del workspace'),
@@ -597,7 +627,7 @@ function pantallaListo() {
         h('a', { href: r.app, target: '_blank', rel: 'noopener', class: 'boton primario', style: 'text-decoration:none' }, 'Abrir la app')),
       h('h2', {}, 'Próximos pasos'),
       h('ol', { class: 'siguientes' },
-        r.app && h('li', {}, `En la app, Ambientes → ${r.ambiente}: completá el Key Vault y los secretos del service principal y apretá Verificar.`),
+        r.app && h('li', {}, `En la app, Ambientes → ${est.cfg.ambiente === 'DEV_PROD' ? 'PROD y DEV (cada uno con su workspace)' : r.ambiente}: completá el Key Vault y los secretos del service principal y apretá Verificar.`),
         h('li', {}, 'En Conexiones, cargá el nombre lógico de cada origen con el id de su conexión de Fabric.'),
         h('li', {}, 'Dá de alta una tabla, cargala y revisá Monitoreo.'),
         r.app && h('li', {}, 'Compartí la app con los desarrolladores (permiso Run and interact).')),
