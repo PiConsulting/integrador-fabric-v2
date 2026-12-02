@@ -297,7 +297,7 @@ El integrador es un producto que se instala por empresa y por workspace. Nada de
 - `deploy.py` publica las notebooks (resuelve por nombre los ids que dependen del workspace) y `build_pipelines.py` genera y publica los pipelines como el service principal. `fab.py` tiene las funciones comunes de la API de Fabric.
 - En cada workspace hacen falta `lh_int_control` (con sus shortcuts `app_*`), `lh_bronze`, `lh_silver`, `vl_int_config`, los environments `env_int_<perfil>`, las conexiones con WI y las de los orígenes.
 
-**App:** una instalación de la app por empresa, configurada en el `.env` de Rayfin (detalle en [app_integrador_diseno.md](./app_integrador_diseno.md), sección 9.1, y en el README de la app): `INT_ADMIN_EMAILS`, `INT_LOG_WORKSPACE_ID`, `INT_LOG_SQL_ENDPOINT_ID` e `INT_APP_URL`. Los workspaces de DEV y PROD se cargan desde la app, en **Ambientes**.
+**App:** una instalación de la app por empresa, configurada en el `.env` de Rayfin (detalle en [app_integrador_diseno.md](./app_integrador_diseno.md), sección 9.1, y en el README de la app): `INT_ADMIN_EMAILS`, `INT_LOG_DEV_*` e `INT_LOG_PROD_*` (log de cada ambiente) e `INT_APP_URL`. Los workspaces de DEV y PROD se cargan desde la app, en **Ambientes**.
 
 ---
 

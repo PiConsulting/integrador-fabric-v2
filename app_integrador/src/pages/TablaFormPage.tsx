@@ -13,6 +13,7 @@ import {
 import { Aviso, Boton, Campo, Card, Cargando, claseInput, claseInputSinAncho } from '@/components/ui';
 import { mensajeError } from '@/lib/formato';
 import { useAuth } from '@/hooks/AuthContext';
+import { leerAmbientes, useAmbientes } from '@/hooks/useAmbientes';
 import { useEsAdmin } from '@/hooks/useEsAdmin';
 import {
   destinos,
@@ -89,6 +90,7 @@ export function TablaFormPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const esAdmin = useEsAdmin();
+  const { conDev, base } = useAmbientes();
   const [datos, setDatos] = useState<DatosTabla>(VACIO);
   const [conexiones, setConexiones] = useState<Conexion[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -128,7 +130,8 @@ export function TablaFormPage() {
           setNombreEditado(true);
           setDestinoOriginal(destinos(tabla));
           // Si no se puede leer el log, no se advierte sobre el cambio de destino.
-          eventosDeTabla(id, 1)
+          leerAmbientes()
+            .then((a) => eventosDeTabla(id, a.configurados, 1))
             .then((ev) => {
               if (!cancelado) setConCorridas(ev.length > 0);
             })
@@ -172,12 +175,13 @@ export function TablaFormPage() {
     }
   }
 
-  const conexionesDev = useMemo(
-    () => conexiones.filter((c) => c.ambiente === 'DEV' && c.activo),
-    [conexiones],
+  // Las tablas se dan de alta contra las conexiones de DEV; sin ambiente DEV, contra las de PROD.
+  const conexionesBase = useMemo(
+    () => conexiones.filter((c) => c.ambiente === base && c.activo),
+    [conexiones, base],
   );
-  const opcionesConexion = conexionesDev.filter((c) => c.tipo_origen === datos.tipo_origen);
-  const errores = validarTabla(datos, conexionesDev);
+  const opcionesConexion = conexionesBase.filter((c) => c.tipo_origen === datos.tipo_origen);
+  const errores = validarTabla(datos, conexionesBase);
   const hayErrores = Object.keys(errores).length > 0;
   const previa = destinos(datos);
   const cambiaDestino =
@@ -228,7 +232,9 @@ export function TablaFormPage() {
         <p className="text-sm text-gray-500">
           {id
             ? 'Los cambios se aplican en la próxima carga.'
-            : 'La tabla queda activa en DEV. La habilitación en PROD la hace un administrador.'}
+            : conDev
+              ? 'La tabla queda activa en DEV. La habilitación en PROD la hace un administrador.'
+              : 'La tabla empieza a cargarse cuando un administrador la habilita en PROD.'}
         </p>
       </div>
 
@@ -259,7 +265,7 @@ export function TablaFormPage() {
           </Campo>
           <Campo
             etiqueta="Conexión"
-            ayuda={opcionesConexion.length === 0 ? 'No hay conexiones de este tipo en DEV. Pedila a un administrador.' : undefined}
+            ayuda={opcionesConexion.length === 0 ? `No hay conexiones de este tipo en ${base}. Pedila a un administrador.` : undefined}
             error={err('conector')}
           >
             <select className={claseInput} value={datos.conector} onChange={(e) => set('conector', e.target.value)}>

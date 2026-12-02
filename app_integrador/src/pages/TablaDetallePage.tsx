@@ -9,6 +9,7 @@ import { Aviso, Badge, Boton, Card, Cargando, EstadoBadge, claseInputSinAncho } 
 import { fmtDuracion, fmtFecha, fmtNum, mensajeError } from '@/lib/formato';
 import { useAuth } from '@/hooks/AuthContext';
 import { useAlTerminarCarga, useEnCurso } from '@/hooks/cargas';
+import { leerAmbientes, useAmbientes } from '@/hooks/useAmbientes';
 import { useEsAdmin } from '@/hooks/useEsAdmin';
 import { NOMBRE_TIPO_ORIGEN } from '../../rayfin/data/dominios';
 import { destinos, esArchivo, esIncrementalArchivo, origenLegible, ubicacionOrigen } from '@/lib/reglas';
@@ -42,6 +43,7 @@ export function TablaDetallePage() {
   const { id = '' } = useParams();
   const { user } = useAuth();
   const esAdmin = useEsAdmin();
+  const { conDev, configurados } = useAmbientes();
   const estaEnCurso = useEnCurso();
   const [tabla, setTabla] = useState<Tabla | null>(null);
   const [hab, setHab] = useState<Habilitacion | undefined>();
@@ -68,8 +70,10 @@ export function TablaDetallePage() {
     } finally {
       setCargando(false);
     }
+    const ambientes = await leerAmbientes();
     try {
-      setCorridas(agruparCorridas(await eventosDeTabla(id)));
+      // Con DEV y PROD configurados, el historial junta los dos logs.
+      setCorridas(agruparCorridas(await eventosDeTabla(id, ambientes.configurados)));
       setErrorLog(null);
     } catch (err) {
       setErrorLog(mensajeError(err));
@@ -77,7 +81,7 @@ export function TablaDetallePage() {
     }
     // Métricas de Spark: opcionales; si todavía no existen las tablas, la ficha se muestra igual.
     try {
-      const [m, s] = await Promise.all([metricasDeTabla(id), perfilesSugeridos()]);
+      const [m, s] = await Promise.all([metricasDeTabla(ambientes.base, id), perfilesSugeridos(ambientes.base)]);
       setMetricas(m);
       setSugerencia(s.get(id.toLowerCase()));
     } catch {
@@ -125,7 +129,8 @@ export function TablaDetallePage() {
         <div className="flex shrink-0 flex-col items-end gap-2">
           <div className="flex flex-nowrap justify-end gap-2">
             {enCurso && <EstadoBadge estado="EN_CURSO" />}
-            {tabla.activo_dev ? <Badge tono="verde">DEV activa</Badge> : <Badge tono="amarillo">DEV pausada</Badge>}
+            {conDev &&
+              (tabla.activo_dev ? <Badge tono="verde">DEV activa</Badge> : <Badge tono="amarillo">DEV pausada</Badge>)}
             {hab?.activo ? <Badge tono="verde">PROD habilitada</Badge> : <Badge tono="gris">PROD no habilitada</Badge>}
           </div>
           <AccionesTabla tabla={tabla} hab={hab} enCurso={enCurso} conBaja onCambio={cargar} />
@@ -238,9 +243,9 @@ export function TablaDetallePage() {
                   <tr key={e.idEjecucion} className="align-top">
                     <td className="py-2 pr-4 whitespace-nowrap">
                       {fmtFecha(e.inicio)}
-                      {e.ambiente && e.ambiente !== 'DEV' && (
+                      {e.ambiente && configurados.length > 1 && (
                         <span className="ml-2">
-                          <Badge tono="azul">{e.ambiente}</Badge>
+                          <Badge tono={e.ambiente === 'PROD' ? 'azul' : 'gris'}>{e.ambiente}</Badge>
                         </span>
                       )}
                     </td>
@@ -443,6 +448,7 @@ function Horarios({
   onCambio: () => Promise<unknown>;
 }) {
   const [hora, setHora] = useState('07:00');
+  const { conDev } = useAmbientes();
   const [error, setError] = useState<string | null>(null);
   const [programadas, setProgramadas] = useState<string[] | null>(null);
   const prod = horarios.filter((h) => h.ambiente === 'PROD');
@@ -515,7 +521,7 @@ function Horarios({
         </div>
       )}
       <p className="mt-3 text-xs text-gray-500">
-        Hora de Argentina. Solo PROD; en DEV las cargas se lanzan a mano.
+        Hora de Argentina. Solo PROD{conDev && '; en DEV las cargas se lanzan a mano'}.
         {!habilitadaProd && ' Se programan cuando la tabla se habilite en PROD.'}
       </p>
       {puedeProd && programadas && (

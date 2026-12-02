@@ -6,11 +6,12 @@ import { BotonActualizar } from '@/components/BotonActualizar';
 import { TextoExpandible } from '@/components/TextoExpandible';
 import { Aviso, Boton, Card, Cargando, EstadoBadge, claseInputSinAncho } from '@/components/ui';
 import { useAuth } from '@/hooks/AuthContext';
+import { leerAmbientes, useAmbientes } from '@/hooks/useAmbientes';
 import { useEsAdmin } from '@/hooks/useEsAdmin';
 import { fmtDuracion, fmtFecha, fmtNum, mensajeError } from '@/lib/formato';
 import { HORAS_DESACTUALIZADA, MINUTOS_COLGADA } from '@/lib/listaTablas';
 import { origenLegible } from '@/lib/reglas';
-import { listarTablas, type Tabla } from '@/services/integrador';
+import { listarHabilitaciones, listarTablas, type Tabla } from '@/services/integrador';
 import {
   agruparCorridas,
   eventosRecientes,
@@ -20,6 +21,8 @@ import {
   type Corrida,
   type PerfilSugerido,
 } from '@/services/monitoreo';
+
+import type { Ambiente } from '../../rayfin/data/dominios';
 
 const VENTANAS = [
   { horas: 24, etiqueta: 'Últimas 24 h' },
@@ -42,6 +45,12 @@ export function MonitoreoPage() {
     : 'resumen';
   const { user } = useAuth();
   const esAdmin = useEsAdmin();
+  const { base, configurados } = useAmbientes();
+  /** Ambiente elegido en el selector (solo con DEV y PROD configurados); si no, el base. */
+  const [elegido, setElegido] = useState<Ambiente | null>(null);
+  const ambiente = elegido ?? base;
+  /** Tablas habilitadas en PROD: en PROD son las que deberían tener cargas recientes. */
+  const [habilitadas, setHabilitadas] = useState<Set<string>>(new Set());
   const [corridas, setCorridas] = useState<Corrida[]>([]);
   const [tablas, setTablas] = useState<Tabla[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -55,9 +64,15 @@ export function MonitoreoPage() {
     let ok = true;
     try {
       const desde = new Date(Date.now() - Math.max(horas, HORAS_DESACTUALIZADA) * 3600 * 1000);
-      const [ev, t] = await Promise.all([eventosRecientes(desde), listarTablas()]);
+      const amb = elegido ?? (await leerAmbientes()).base;
+      const [ev, t, h] = await Promise.all([
+        eventosRecientes(amb, desde),
+        listarTablas(),
+        amb === 'PROD' ? listarHabilitaciones() : Promise.resolve(null),
+      ]);
       setCorridas(agruparCorridas(ev));
       setTablas(t);
+      setHabilitadas(new Set(h ? [...h].filter(([, x]) => x.activo).map(([k]) => k) : []));
       setActualizado(new Date());
     } catch (err) {
       setError(mensajeError(err));
@@ -66,12 +81,13 @@ export function MonitoreoPage() {
       setCargando(false);
     }
     try {
-      setSugerencias([...(await perfilesSugeridos()).values()].filter(requiereCambio));
+      const amb = elegido ?? (await leerAmbientes()).base;
+      setSugerencias([...(await perfilesSugeridos(amb)).values()].filter(requiereCambio));
     } catch {
       setSugerencias([]);
     }
     return ok;
-  }, [horas]);
+  }, [horas, elegido]);
 
   useEffect(() => {
     void cargar();
@@ -106,7 +122,8 @@ export function MonitoreoPage() {
         ultimoOk.set(c.idTabla, c.fin);
       }
     }
-    const desactualizadas = tablas.filter((t) => t.activo_dev && !ultimoOk.has(t.id));
+    const debeCargar = (t: Tabla) => (ambiente === 'PROD' ? habilitadas.has(t.id) : t.activo_dev);
+    const desactualizadas = tablas.filter((t) => debeCargar(t) && !ultimoOk.has(t.id));
     const avisos = enVentana.filter((c) => c.avisos.length > 0);
     const duraciones = (['BRONZE', 'SILVER', 'ORQUESTACION'] as const).map((capa) => {
       const ds = enVentana
@@ -130,7 +147,7 @@ export function MonitoreoPage() {
       duraciones,
       enVentana,
     };
-  }, [corridas, tablas, horas]);
+  }, [corridas, tablas, horas, ambiente, habilitadas]);
 
   if (cargando) return <Cargando />;
 
@@ -174,9 +191,18 @@ export function MonitoreoPage() {
       <div className="flex items-end justify-between">
         <div>
           <h1 className="text-xl font-semibold text-ink">Monitoreo</h1>
-          <p className="text-sm text-gray-500">Log del integrador en DEV · actualizado {fmtFecha(actualizado)}</p>
+          <p className="text-sm text-gray-500">Log del integrador en {ambiente} · actualizado {fmtFecha(actualizado)}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-nowrap gap-2">
+          {configurados.length > 1 && (
+            <div className="mr-2 flex flex-nowrap gap-1">
+              {configurados.map((a) => (
+                <Boton key={a} variante={a === ambiente ? 'primario' : 'secundario'} onClick={() => setElegido(a)}>
+                  {a}
+                </Boton>
+              ))}
+            </div>
+          )}
           {VENTANAS.map((v) => (
             <Boton
               key={v.horas}

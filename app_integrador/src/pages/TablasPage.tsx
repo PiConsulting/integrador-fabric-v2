@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AccionesTabla } from '@/components/AccionesTabla';
 import { Aviso, Badge, Boton, Cargando, EstadoBadge, claseInputSinAncho } from '@/components/ui';
 import { useAuth } from '@/hooks/AuthContext';
+import { leerAmbientes, useAmbientes } from '@/hooks/useAmbientes';
 import { useAlTerminarCarga, useEnCurso } from '@/hooks/cargas';
 import { fmtFecha, fmtFechaCorta, mensajeError } from '@/lib/formato';
 import {
@@ -37,6 +38,7 @@ const POR_PAGINA = 25;
 export function TablasPage() {
   const { user } = useAuth();
   const estaEnCurso = useEnCurso();
+  const { conDev } = useAmbientes();
   const [params, setParams] = useSearchParams();
   const [tablas, setTablas] = useState<Tabla[]>([]);
   const [habilitaciones, setHabilitaciones] = useState<Map<string, Habilitacion>>(new Map());
@@ -80,7 +82,7 @@ export function TablasPage() {
   const cargarEstado = useCallback(async () => {
     try {
       const desde = new Date(Date.now() - DIAS_ESTADO * 24 * 3600 * 1000);
-      const corridas = agruparCorridas(await eventosRecientes(desde)).filter(
+      const corridas = agruparCorridas(await eventosRecientes((await leerAmbientes()).base, desde)).filter(
         (c) => c.idTabla && (c.capa === 'BRONZE' || c.capa === 'SILVER'),
       );
       setLog(estadosDelLog(agruparEjecuciones(corridas)));
@@ -200,7 +202,7 @@ export function TablasPage() {
           </label>
         </div>
         <div className="flex flex-nowrap gap-2 overflow-x-auto">
-          {FILTROS_TABLAS.map((f) => {
+          {FILTROS_TABLAS.filter((f) => conDev || f.id !== 'pausadas').map((f) => {
             const activo = filtro === f.id;
             return (
               <button
@@ -226,7 +228,7 @@ export function TablasPage() {
               {encabezadoOrdenable('origen', 'Origen')}
               {encabezadoOrdenable('destino', 'Destino Silver')}
               <th className="px-4 py-3">Carga</th>
-              <th className="px-4 py-3">DEV</th>
+              {conDev && <th className="px-4 py-3">DEV</th>}
               {encabezadoOrdenable('ultima', 'Última carga')}
               <th className="px-4 py-3">PROD</th>
               <th className="px-4 py-3 text-right">Acciones</th>
@@ -235,7 +237,7 @@ export function TablasPage() {
           <tbody className="divide-y divide-gray-100">
             {pag.total === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-gray-400">
+                <td colSpan={conDev ? 7 : 6} className="px-4 py-10 text-center text-gray-400">
                   No hay tablas para mostrar.
                 </td>
               </tr>
@@ -264,9 +266,11 @@ export function TablasPage() {
                   <td className="px-4 py-3">
                     <Badge tono="gris">{t.tipo_carga}</Badge>
                   </td>
-                  <td className="px-4 py-3">
-                    {t.activo_dev ? <Badge tono="verde">Activa</Badge> : <Badge tono="amarillo">Pausada</Badge>}
-                  </td>
+                  {conDev && (
+                    <td className="px-4 py-3">
+                      {t.activo_dev ? <Badge tono="verde">Activa</Badge> : <Badge tono="amarillo">Pausada</Badge>}
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 whitespace-nowrap">
                       <EstadoBadge estado={e.enCurso ? 'EN_CURSO' : ultima?.estado} />

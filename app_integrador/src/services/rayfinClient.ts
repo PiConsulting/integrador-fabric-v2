@@ -9,13 +9,17 @@ import { dataService } from '@microsoft/rayfin-data';
 import { functionsService } from '@microsoft/rayfin-functions';
 
 import {
-  connectorConfig as logIntegradorConfig,
-  type LogIntegradorSchema,
-} from '../../rayfin/connectors/logintegrador/schema';
+  connectorConfig as logDevConfig,
+  type LogDEVSchema,
+} from '../../rayfin/connectors/logdev/schema';
+import {
+  connectorConfig as logProdConfig,
+  type LogPRODSchema,
+} from '../../rayfin/connectors/logprod/schema';
 import type { AppSchema } from '../../rayfin/data/schema';
 import type { AppFunctionsSchema } from '../../rayfin/functions/src/types';
 
-type AppConnectorsSchema = { logintegrador: LogIntegradorSchema };
+type AppConnectorsSchema = { logdev: LogDEVSchema; logprod: LogPRODSchema };
 
 export interface RayfinClientConfig {
   baseUrl: string;
@@ -41,7 +45,7 @@ function createClient(config: {
       data: dataService<AppSchema>(),
       functions: functionsService<AppFunctionsSchema>(),
       connectors: connectorsService<AppConnectorsSchema>({
-        configs: { logintegrador: logIntegradorConfig },
+        configs: { logdev: logDevConfig, logprod: logProdConfig },
       }),
     },
   });

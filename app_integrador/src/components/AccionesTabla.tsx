@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Confirmacion } from '@/components/Confirmacion';
 import { Boton } from '@/components/ui';
 import { useAuth } from '@/hooks/AuthContext';
+import { useAmbientes } from '@/hooks/useAmbientes';
 import { useCargas } from '@/hooks/cargas';
 import { useEsAdmin } from '@/hooks/useEsAdmin';
 import { useToast } from '@/hooks/toast';
@@ -21,6 +22,7 @@ import {
 
 /**
  * Acciones sobre una tabla: Editar, Cargar DEV, Pausar/Reactivar, Habilitar/Quitar PROD y, con `conBaja`, Dar de baja.
+ * Sin ambiente DEV, en lugar de Cargar DEV y Pausar, los administradores tienen Cargar PROD.
  * `compacto`: botones chicos en una sola línea, para la fila de la lista.
  */
 export function AccionesTabla({
@@ -41,6 +43,7 @@ export function AccionesTabla({
 }) {
   const { user } = useAuth();
   const esAdmin = useEsAdmin();
+  const { conDev } = useAmbientes();
   const toast = useToast();
   const navigate = useNavigate();
   const { registrar, olvidar } = useCargas();
@@ -65,14 +68,14 @@ export function AccionesTabla({
     }
   }
 
-  const cargarDev = () =>
-    accion('dev', async () => {
-      const job = await lanzarCarga(t.id, 'DEV');
+  const cargarAhora = (ambiente: 'DEV' | 'PROD') =>
+    accion('cargar', async () => {
+      const job = await lanzarCarga(t.id, ambiente);
       if (job) {
-        registrar({ tablaId: t.id, job, ambiente: 'DEV', etiqueta: nombre });
-        toast('verde', `Carga lanzada en DEV para ${nombre}. Te avisamos cuando termine.`);
+        registrar({ tablaId: t.id, job, ambiente, etiqueta: nombre });
+        toast('verde', `Carga lanzada en ${ambiente} para ${nombre}. Te avisamos cuando termine.`);
       } else {
-        toast('verde', `Carga lanzada en DEV para ${nombre}. El resultado aparece en el historial.`);
+        toast('verde', `Carga lanzada en ${ambiente} para ${nombre}. El resultado aparece en el historial.`);
       }
     });
 
@@ -127,16 +130,25 @@ export function AccionesTabla({
           <Boton>Editar</Boton>
         </Link>
       )}
-      {puedeEditar && t.activo_dev && (
+      {conDev && puedeEditar && t.activo_dev && (
         <Boton
           disabled={ocupado !== null || enCurso}
           title={enCurso ? 'Ya hay una carga en curso para esta tabla.' : 'Lanzar una carga en DEV ahora'}
-          onClick={() => void cargarDev()}
+          onClick={() => void cargarAhora('DEV')}
         >
-          {ocupado === 'dev' ? 'Lanzando…' : 'Cargar DEV'}
+          {ocupado === 'cargar' ? 'Lanzando…' : 'Cargar DEV'}
         </Boton>
       )}
-      {puedeEditar && (
+      {!conDev && esAdmin && enProd && (
+        <Boton
+          disabled={ocupado !== null || enCurso}
+          title={enCurso ? 'Ya hay una carga en curso para esta tabla.' : 'Lanzar una carga en PROD ahora'}
+          onClick={() => void cargarAhora('PROD')}
+        >
+          {ocupado === 'cargar' ? 'Lanzando…' : 'Cargar PROD'}
+        </Boton>
+      )}
+      {conDev && puedeEditar && (
         <Boton
           disabled={ocupado !== null}
           title={t.activo_dev ? 'Pausar la carga en DEV' : 'Reactivar la carga en DEV'}

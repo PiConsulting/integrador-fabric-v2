@@ -27,12 +27,22 @@ services:
   storage:
     enabled: false
 connectors:
-  # Log del integrador: SQL endpoint de lh_int_control del workspace que se monitorea (ver instalacion.env.ejemplo).
-  - name: logintegrador
+  # Log del integrador: SQL endpoint de lh_int_control de cada ambiente (ver instalacion.env.ejemplo). Con un solo
+  # workspace, los dos apuntan al mismo endpoint; la app filtra el log por la columna ambiente.
+  - name: logdev
     type: fabric-sqlanalytics
     config:
-      workspaceId: ${INT_LOG_WORKSPACE_ID}
-      itemId: ${INT_LOG_SQL_ENDPOINT_ID}
+      workspaceId: ${INT_LOG_DEV_WORKSPACE_ID}
+      itemId: ${INT_LOG_DEV_SQL_ENDPOINT_ID}
+    auth:
+      type: application
+    operations:
+      - name: read
+  - name: logprod
+    type: fabric-sqlanalytics
+    config:
+      workspaceId: ${INT_LOG_PROD_WORKSPACE_ID}
+      itemId: ${INT_LOG_PROD_SQL_ENDPOINT_ID}
     auth:
       type: application
     operations:

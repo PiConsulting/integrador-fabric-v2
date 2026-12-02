@@ -1,5 +1,5 @@
-// rayfin/connectors/logintegrador/schema.ts — log del integrador (SQL endpoint de lh_int_control, solo lectura).
-// El workspace y el SQL endpoint se configuran por instalación en rayfin.yml (INT_LOG_*).
+// rayfin/connectors/logdev/schema.ts — log del integrador en DEV (SQL endpoint de lh_int_control, solo lectura).
+// El workspace y el SQL endpoint se configuran por instalación en rayfin.yml (INT_LOG_DEV_*).
 import type { GraphQLBackedConnector } from '@microsoft/rayfin-connector-fabric-graphql';
 import type { ConnectorConfig } from '@microsoft/rayfin-connectors';
 
@@ -17,7 +17,7 @@ export const connectorConfig = {
   entities: { TIntLogEventos, TIntMetricasSpark, TIntPerfilSugerido },
 } as const satisfies ConnectorConfig;
 
-export type LogIntegradorSchema = GraphQLBackedConnector<
+export type LogDEVSchema = GraphQLBackedConnector<
   {
     TIntLogEventos: typeof TIntLogEventos;
     TIntMetricasSpark: typeof TIntMetricasSpark;

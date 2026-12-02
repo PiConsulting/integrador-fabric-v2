@@ -4,6 +4,7 @@ import { Confirmacion } from '@/components/Confirmacion';
 import { TextoExpandible } from '@/components/TextoExpandible';
 import { Aviso, Badge, Boton, Campo, Card, Cargando, EstadoBadge, claseInput } from '@/components/ui';
 import { useToast } from '@/hooks/toast';
+import { invalidarAmbientes } from '@/hooks/useAmbientes';
 import { fmtFecha, fmtFechaCorta, mensajeError } from '@/lib/formato';
 import {
   ejecutarIdentidad,
@@ -128,6 +129,7 @@ export function AmbientesPage() {
     setError(null);
     try {
       await guardarAmbiente(edicion.ambiente, edicion.datos, edicion.id);
+      invalidarAmbientes();
       setEdicion(null);
       toast('verde', `${edicion.ambiente} guardado. Si cambiaste el service principal, verificalo y aplicalo.`);
       await cargar();

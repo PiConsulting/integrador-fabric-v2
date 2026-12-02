@@ -1,5 +1,5 @@
 {
-  "source": "logintegrador",
+  "source": "logprod",
   "connector": "fabric-sqlanalytics",
   "connectionString": "<sql-endpoint>.datawarehouse.fabric.microsoft.com",
   "discoveredAt": "2026-11-19T18:35:00.863Z",

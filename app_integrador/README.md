@@ -12,7 +12,7 @@ Diseño, pantallas, permisos, funciones y pendientes: [docs/app_integrador_disen
 | Ruta | Contenido |
 |---|---|
 | `rayfin/data/` | Entidades (`Conexion`, `SistemaOrigen`, `TablaIngesta`, `OrigenBaseDatos`, `OrigenArchivo`, `HabilitacionProd`, `Horario`, `Ambiente`), dominios (`dominios.ts`) y lista de administradores (`admins.ts`, generada por instalación) |
-| `rayfin/connectors/logintegrador/` | Conector de solo lectura a `lh_int_control`: log, métricas de Spark y perfil sugerido. El workspace y el SQL endpoint vienen de `INT_LOG_*` |
+| `rayfin/connectors/logdev/`, `logprod/` | Conectores de solo lectura a `lh_int_control` de cada ambiente: log, métricas de Spark y perfil sugerido. El workspace y el SQL endpoint vienen de `INT_LOG_DEV_*` e `INT_LOG_PROD_*` (con un solo workspace, los mismos valores); la app filtra el log por la columna `ambiente` |
 | `rayfin/functions/src/` | Funciones `lanzarCarga`, `estadoCarga`, `darDeBajaTabla`, `sincronizarProgramacion`, `obtenerProgramacion`, `ejecutarIdentidad`, `estadoIdentidad` y `listarPerfiles`. Buscan los items del integrador por nombre en el workspace de cada `Ambiente` |
 | `scripts/configurar-instalacion.mjs` | Aplica la configuración de la instalación: administradores (`INT_ADMIN_EMAILS`) y marca (`INT_MARCA_*`) |
 | `instalacion.env.ejemplo` | Variables de una instalación (administradores, log, URL de la app y marca) |

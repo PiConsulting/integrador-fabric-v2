@@ -72,6 +72,8 @@ const PREGUNTAS = [
   ['app.instalar', 'Instalar la app (s/n)', 's', (v) => ['s', 'n'].includes(v)],
   ['app.nombre_item', 'Nombre del item de la app', 'app_int_integrador'],
   ['app.admins', 'Emails de los administradores de la app (separados por coma)', ''],
+  ['app.workspace_otro_ambiente', 'Workspace del otro ambiente, para ver su log en Monitoreo (vacio = solo este)', '',
+    (v) => !v || GUID.test(v)],
   ['app.marca.nombre', 'Marca: nombre (vacio = Integrador)', ''],
   ['app.marca.logo', 'Marca: ruta al logo (png/svg; vacio = sin logo)', ''],
   ['app.marca.icono', 'Marca: ruta al icono de la pestana (vacio = generico)', ''],
@@ -228,9 +230,20 @@ const absoluta = (ruta) => (!ruta ? '' : isAbsolute(ruta) ? ruta : resolve(RAIZ,
 async function desplegarApp(fabric, cfg, token, tenant) {
   const ws = cfg.workspace_id;
   const app = cfg.app;
-  const lh = (await fabric.lista(`/workspaces/${ws}/items?type=Lakehouse`)).find((i) => i.displayName === cfg.lh_control);
-  const sqlEndpoint = (await fabric.call('GET', `/workspaces/${ws}/lakehouses/${lh.id}`)).properties?.sqlEndpointProperties?.id;
-  if (!sqlEndpoint) throw new Error(`${cfg.lh_control} todavia no tiene SQL endpoint: reintentar en unos minutos`);
+  const endpointLog = async (workspace) => {
+    const lh = (await fabric.lista(`/workspaces/${workspace}/items?type=Lakehouse`)).find((i) => i.displayName === cfg.lh_control);
+    if (!lh) throw new Error(`No se encontro ${cfg.lh_control} en el workspace ${workspace}`);
+    const id = (await fabric.call('GET', `/workspaces/${workspace}/lakehouses/${lh.id}`)).properties?.sqlEndpointProperties?.id;
+    if (!id) throw new Error(`${cfg.lh_control} todavia no tiene SQL endpoint: reintentar en unos minutos`);
+    return id;
+  };
+  // Monitoreo lee el log de DEV y de PROD; sin el otro workspace, los dos conectores apuntan a este.
+  const otro = app.workspace_otro_ambiente || ws;
+  const logs = {
+    [cfg.ambiente]: { ws, endpoint: await endpointLog(ws) },
+    [cfg.ambiente === 'PROD' ? 'DEV' : 'PROD']: { ws: otro, endpoint: otro === ws ? null : await endpointLog(otro) },
+  };
+  for (const l of Object.values(logs)) l.endpoint ??= logs[cfg.ambiente].endpoint;
 
   const destino = prepararCopiaApp();
   const registro = join(destino, 'rayfin', '.deployments.json');
@@ -242,7 +255,9 @@ async function desplegarApp(fabric, cfg, token, tenant) {
   const m = app.marca ?? {};
   const desplegar = () => {
     escribirEnvApp(destino, {
-      INT_ADMIN_EMAILS: app.admins, INT_LOG_WORKSPACE_ID: ws, INT_LOG_SQL_ENDPOINT_ID: sqlEndpoint, INT_APP_URL: urlActual(),
+      INT_ADMIN_EMAILS: app.admins, INT_APP_URL: urlActual(),
+      INT_LOG_DEV_WORKSPACE_ID: logs.DEV.ws, INT_LOG_DEV_SQL_ENDPOINT_ID: logs.DEV.endpoint,
+      INT_LOG_PROD_WORKSPACE_ID: logs.PROD.ws, INT_LOG_PROD_SQL_ENDPOINT_ID: logs.PROD.endpoint,
       INT_MARCA_NOMBRE: m.nombre, INT_MARCA_LOGO: absoluta(m.logo), INT_MARCA_ICONO: absoluta(m.icono),
       INT_MARCA_COLOR_PRIMARIO: m.color_primario, INT_MARCA_COLOR_ACENTO: m.color_acento,
       INT_MARCA_COLOR_TEXTO: m.color_texto, INT_MARCA_FUENTE: m.fuente,

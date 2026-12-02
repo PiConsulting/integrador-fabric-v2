@@ -65,7 +65,7 @@ Fabric Apps no admite claves compuestas: cada entidad tiene un `id` (uuid) y la 
 | `Ambiente` | Todos | Administradores | Administradores |
 | `HabilitacionProd` | Todos | Administradores | Administradores |
 | `Horario` | Todos | Administradores y solo `ambiente = PROD` | Administradores, cualquier ambiente (la baja de una tabla borra también horarios de prueba de DEV) |
-| Log, métricas y perfil sugerido (conector `logintegrador`) | Todos | — (solo lectura) | — |
+| Log, métricas y perfil sugerido (conectores `logdev` y `logprod`) | Todos | — (solo lectura) | — |
 
 Las pantallas de administración también están protegidas en el ruteo (`SoloAdmin`).
 
@@ -89,8 +89,9 @@ Las funciones no tienen IDs fijos: leen el workspace del ambiente en `Ambiente` 
 1. Fabric replica automáticamente en OneLake la SQL Database de la app (las entidades quedan como `TablaIngestas`, `Conexions`, etc.).
 2. `lh_int_control` de cada ambiente tiene shortcuts `app_tabla_ingesta`, `app_origen_base_datos`, `app_origen_archivo`, `app_conexion`, `app_horario` y `app_habilitacion_prod` a esa réplica.
 3. `nb_int_utils` filtra por el ambiente de `vl_int_config`: en DEV, `activo_dev = true`; en PROD, una fila activa en `HabilitacionProd`. Conexiones y horarios: los del ambiente, activos.
-4. El log y las tablas del integrador (`t_int_log_eventos`, `t_int_metricas_spark`, `t_int_perfil_sugerido`) se leen con el conector `logintegrador` (SQL endpoint de `lh_int_control` del ambiente configurado con `INT_LOG_*`). Al cerrar cada orquestación el integrador refresca ese endpoint.
+4. El log y las tablas del integrador (`t_int_log_eventos`, `t_int_metricas_spark`, `t_int_perfil_sugerido`) se leen con los conectores `logdev` y `logprod` (SQL endpoint de `lh_int_control` de cada ambiente, configurados con `INT_LOG_DEV_*` e `INT_LOG_PROD_*`; con un solo workspace llevan los mismos valores). Las consultas del log filtran por la columna `ambiente`. Monitoreo muestra un selector DEV/PROD si los dos ambientes están cargados en **Ambientes**; el historial de una tabla junta los dos logs con el ambiente de cada corrida. Las métricas de Spark y el perfil sugerido se leen del ambiente base. Al cerrar cada orquestación el integrador refresca ese endpoint.
 5. `SistemaOrigen` y `Ambiente` no se leen desde el integrador (`Ambiente` llega a `nb_int_identidad` por parámetros).
+6. **Sin ambiente DEV** (instalación en un solo workspace): la app trabaja sobre PROD. Se ocultan Cargar DEV, Pausar y los estados de DEV; las tablas se dan de alta contra las conexiones de PROD y los administradores tienen **Cargar PROD**. Qué ambientes hay lo decide la página **Ambientes**.
 
 **Dependencia:** el integrador de PROD lee su configuración desde el workspace donde está la app. Hay que dar permiso de lectura a la identidad con la que corran los pipelines de PROD y tratar los items de la app como críticos. Si la app no está disponible, las cargas siguen funcionando porque leen la réplica; lo único que se frena es el alta.
 
@@ -136,7 +137,7 @@ Una instalación de la app por empresa. `rayfin up` crea estos items en el works
 | Variable | Uso |
 |---|---|
 | `INT_ADMIN_EMAILS` | Administradores (emails en minúscula, separados por coma). Se compilan en los permisos |
-| `INT_LOG_WORKSPACE_ID`, `INT_LOG_SQL_ENDPOINT_ID` | Workspace y SQL endpoint de `lh_int_control` cuyo log muestra Monitoreo |
+| `INT_LOG_DEV_WORKSPACE_ID`, `INT_LOG_DEV_SQL_ENDPOINT_ID`, `INT_LOG_PROD_WORKSPACE_ID`, `INT_LOG_PROD_SQL_ENDPOINT_ID` | Workspace y SQL endpoint de `lh_int_control` de cada ambiente, para Monitoreo y el historial. Con un solo workspace, los mismos valores en los dos |
 | `INT_APP_URL` | URL pública de la app; se conoce después del primer despliegue y hace falta para el login |
 
 **Identidad visual:** la marca (logo, colores, nombre) es configurable por instalación; ver el README de la app. Los errores siguen en el rojo estándar y «En curso» en celeste.
@@ -200,7 +201,6 @@ Desde `app_integrador/` (instalación y variables: [README de la app](../app_int
 ## 10. Pendientes
 
 1. Probar con un usuario desarrollador (no administrador) y compartir la app con los desarrolladores (permiso *Run and interact* sobre `app_int_integrador`).
-2. **Monitoreo de varios ambientes:** hoy Monitoreo lee un solo log (`INT_LOG_*`); ver DEV y PROD juntos requiere un segundo conector.
-3. **Vista previa de datos** antes de guardar una tabla.
-4. Historial de cambios auditado (`historial_cambio`).
-5. Extensión y formulario para REST cuando exista el extractor ([multiorigen.md](./multiorigen.md), sección 13).
+2. **Vista previa de datos** antes de guardar una tabla.
+3. Historial de cambios auditado (`historial_cambio`).
+4. Extensión y formulario para REST cuando exista el extractor ([multiorigen.md](./multiorigen.md), sección 13).

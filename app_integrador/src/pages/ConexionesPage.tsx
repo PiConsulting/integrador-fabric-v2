@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { AMBIENTES, NOMBRE_TIPO_ORIGEN, TIPOS_ORIGEN, TIPOS_ORIGEN_KEY_VAULT } from '../../rayfin/data/dominios';
 import { Aviso, Badge, Boton, Campo, Card, Cargando, claseInput } from '@/components/ui';
+import { useAmbientes } from '@/hooks/useAmbientes';
 import { fmtFecha, mensajeError } from '@/lib/formato';
 import { guardarConexion, listarConexiones, type Conexion, type DatosConexion } from '@/services/integrador';
 
@@ -22,6 +23,7 @@ const KV_URL = /^https:\/\/[a-z0-9-]+\.vault\.azure\.net\/?$/i;
 const NOMBRE_SECRETO = /^[0-9a-zA-Z-]{1,127}$/;
 
 export function ConexionesPage() {
+  const { base } = useAmbientes();
   const [conexiones, setConexiones] = useState<Conexion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function ConexionesPage() {
             Nombre lógico que usan las tablas → conexión de Fabric de cada ambiente. Las credenciales se administran en Fabric.
           </p>
         </div>
-        <Boton variante="primario" onClick={() => setEdicion({ datos: VACIA })}>Nueva conexión</Boton>
+        <Boton variante="primario" onClick={() => setEdicion({ datos: { ...VACIA, ambiente: base } })}>Nueva conexión</Boton>
       </div>
 
       {error && <Aviso>{error}</Aviso>}

@@ -1,4 +1,21 @@
+import type { Ambiente } from '../../rayfin/data/dominios';
+
 import { getRayfinClient } from './rayfinClient';
+
+/**
+ * Tablas del log de cada ambiente (rayfin.yml). Con un solo workspace los dos conectores apuntan al mismo endpoint.
+ * Rayfin exige nombres de entidad únicos entre conectores: las de PROD llevan el sufijo Prod, con las mismas columnas.
+ */
+const log = (ambiente: Ambiente) => {
+  const c = getRayfinClient().connectors;
+  if (ambiente !== 'PROD') return c.logdev;
+  type Dev = typeof c.logdev;
+  return {
+    TIntLogEventos: c.logprod.TIntLogEventosProd as unknown as Dev['TIntLogEventos'],
+    TIntMetricasSpark: c.logprod.TIntMetricasSparkProd as unknown as Dev['TIntMetricasSpark'],
+    TIntPerfilSugerido: c.logprod.TIntPerfilSugeridoProd as unknown as Dev['TIntPerfilSugerido'],
+  };
+};
 
 /** Evento de `t_int_log_eventos` (contrato, sección 3). */
 export interface EventoLog {
@@ -54,22 +71,30 @@ function aEvento(f: Record<string, unknown>): EventoLog {
   };
 }
 
-/** Eventos de una tabla, más recientes primero. */
-export async function eventosDeTabla(idTabla: string, limite = 300): Promise<EventoLog[]> {
-  const filas = await getRayfinClient()
-    .connectors.logintegrador.TIntLogEventos.select([...CAMPOS])
-    .where({ idTabla: { eq: idTabla } })
-    .orderBy({ registradoEn: 'desc' })
-    .first(limite)
-    .execute();
-  return filas.map((f) => aEvento(f as Record<string, unknown>));
+/** Eventos de una tabla en los ambientes pedidos, más recientes primero. */
+export async function eventosDeTabla(idTabla: string, ambientes: Ambiente[], limite = 300): Promise<EventoLog[]> {
+  const porAmbiente = await Promise.all(
+    ambientes.map((ambiente) =>
+      log(ambiente)
+        .TIntLogEventos.select([...CAMPOS])
+        .where({ idTabla: { eq: idTabla }, ambiente: { eq: ambiente } })
+        .orderBy({ registradoEn: 'desc' })
+        .first(limite)
+        .execute(),
+    ),
+  );
+  return porAmbiente
+    .flat()
+    .map((f) => aEvento(f as Record<string, unknown>))
+    .sort((a, b) => (b.registradoEn?.getTime() ?? 0) - (a.registradoEn?.getTime() ?? 0))
+    .slice(0, limite);
 }
 
-/** Eventos recientes de todo el integrador, para el tablero. */
-export async function eventosRecientes(desde: Date, limite = 5000): Promise<EventoLog[]> {
-  const filas = await getRayfinClient()
-    .connectors.logintegrador.TIntLogEventos.select([...CAMPOS])
-    .where({ registradoEn: { gte: desde } })
+/** Eventos recientes de todo el integrador en un ambiente, para el tablero. */
+export async function eventosRecientes(ambiente: Ambiente, desde: Date, limite = 5000): Promise<EventoLog[]> {
+  const filas = await log(ambiente)
+    .TIntLogEventos.select([...CAMPOS])
+    .where({ registradoEn: { gte: desde }, ambiente: { eq: ambiente } })
     .orderBy({ registradoEn: 'desc' })
     .first(limite)
     .execute();
@@ -240,9 +265,9 @@ const CAMPOS_METRICA = [
 
 const num = (v: unknown): number | undefined => (v === null || v === undefined ? undefined : Number(v));
 
-export async function metricasDeTabla(idTabla: string, limite = 20): Promise<MetricaSpark[]> {
-  const filas = await getRayfinClient()
-    .connectors.logintegrador.TIntMetricasSpark.select([...CAMPOS_METRICA])
+export async function metricasDeTabla(ambiente: Ambiente, idTabla: string, limite = 20): Promise<MetricaSpark[]> {
+  const filas = await log(ambiente)
+    .TIntMetricasSpark.select([...CAMPOS_METRICA])
     .where({ idTabla: { eq: idTabla } })
     .orderBy({ fecha: 'desc' })
     .first(limite)
@@ -276,9 +301,9 @@ export interface PerfilSugerido {
   actualizadoEn: Date | null;
 }
 
-export async function perfilesSugeridos(): Promise<Map<string, PerfilSugerido>> {
-  const filas = await getRayfinClient()
-    .connectors.logintegrador.TIntPerfilSugerido.select([
+export async function perfilesSugeridos(ambiente: Ambiente): Promise<Map<string, PerfilSugerido>> {
+  const filas = await log(ambiente)
+    .TIntPerfilSugerido.select([
       'idTabla', 'perfilActual', 'perfilSugerido', 'accion', 'motivo', 'corridasEvaluadas',
       'memPicoPctMax', 'spillDiscoMbTotal', 'actualizadoEn',
     ])
