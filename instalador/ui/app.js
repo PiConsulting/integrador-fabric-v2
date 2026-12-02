@@ -126,12 +126,17 @@ function pantallaSesion() {
 
 async function iniciarSesion(otraCuenta) {
   errorSesion = null;
+  const anterior = est.sesion?.usuario?.toLowerCase();
   est.sesion = null;
   irA('sesion');
   try {
     est.sesion = await api('POST', '/api/sesion', { otraCuenta });
     est.workspaces = null;
     est.conexiones = null;
+    est.opciones = {};
+    // El administrador propuesto es quien instala: si se cambia de cuenta, se cambia tambien (si no se edito).
+    const nuevo = est.sesion.usuario?.toLowerCase() ?? '';
+    if (est.cfg?.app && est.cfg.app.admins?.toLowerCase() === anterior) est.cfg.app.admins = nuevo.includes('@') ? nuevo : '';
     await abrirFormulario();
   } catch (e) {
     errorSesion = e.message;
@@ -226,6 +231,13 @@ function segmentado(opciones, actual, alElegir) {
     type: 'button', class: valor === actual ? 'activo' : '', onclick: () => alElegir(valor),
   }, texto)));
 }
+
+/** <details> que recuerda si estaba abierto, para que redibujar la pagina no lo cierre. */
+const abiertos = new Set();
+const desplegable = (clave, attrs, ...hijos) => h('details', {
+  ...attrs, open: abiertos.has(clave),
+  ontoggle: (e) => (e.target.open ? abiertos.add(clave) : abiertos.delete(clave)),
+}, ...hijos);
 
 const opcionesWorkspace = () => (est.workspaces ?? []).map((w) => ({ valor: w.id, texto: w.capacidad ? `${w.nombre}  ·  ${w.capacidad}` : w.nombre }));
 
@@ -360,11 +372,16 @@ function pantallaFormulario() {
     ),
 
     h('section', { class: 'tarjeta' },
-      h('details', {},
+      desplegable('avanzadas', {},
         h('summary', { style: 'cursor:pointer;font-weight:700' }, 'Opciones avanzadas'),
         h('div', { class: 'grilla', style: 'margin-top:16px' },
-          campo('Hora del mantenimiento diario', 'hora_mantenimiento', { placeholder: '00:00', ayuda: 'HH:mm. Vacío = no se programa.' }),
-          h('div'),
+          campo('Hora del mantenimiento diario', 'hora_mantenimiento', {
+            placeholder: '00:00', ancho: true,
+            ayuda: 'Todas las noches limpia y compacta las tablas del integrador (solo las dadas de alta en la app): borra de Bronze '
+              + 'las cargas más viejas que la retención (siempre conserva la última), compacta y limpia archivos viejos (OPTIMIZE y '
+              + 'VACUUM), verifica que las programaciones sean del service principal y recalcula el perfil de cómputo sugerido. '
+              + 'Formato HH:mm; vacío = no se programa.',
+          }),
           campo('Zona horaria (IANA)', 'zona_horaria'),
           campo('Zona horaria (nombre de Windows)', 'zona_horaria_fabric'),
           h('label', { class: 'ayuda ancho', style: 'display:flex;gap:8px;align-items:center;margin:0' },
@@ -384,13 +401,22 @@ function pantallaFormulario() {
 function seccionApp() {
   const cfg = est.cfg;
   const marca = cfg.app.marca ??= {};
-  const color = (etiqueta, clave, porDefecto) => h('div', { class: 'campo' },
-    h('label', {}, etiqueta),
-    h('div', { class: 'color' },
-      h('input', { type: 'checkbox', checked: !!marca[clave], onchange: (e) => { marca[clave] = e.target.checked ? porDefecto : ''; render(); } }),
-      h('input', { type: 'color', value: marca[clave] || porDefecto, disabled: !marca[clave], oninput: (e) => { marca[clave] = e.target.value; } }),
-      h('span', { class: 'ayuda', style: 'margin:0' }, marca[clave] ? marca[clave] : 'el de la app')),
-    est.errores[`app.marca.${clave}`] && h('div', { class: 'error' }, est.errores[`app.marca.${clave}`]));
+  const color = (etiqueta, clave, porDefecto) => {
+    // Se actualiza en el lugar: volver a dibujar la pagina cerraria el desplegable de la marca.
+    const selector = h('input', { type: 'color', value: marca[clave] || porDefecto, disabled: !marca[clave],
+      oninput: (e) => { marca[clave] = e.target.value; texto.textContent = e.target.value; } });
+    const texto = h('span', { class: 'ayuda', style: 'margin:0' }, marca[clave] || 'el de la app');
+    return h('div', { class: 'campo' },
+      h('label', {}, etiqueta),
+      h('div', { class: 'color' },
+        h('input', { type: 'checkbox', checked: !!marca[clave], onchange: (e) => {
+          marca[clave] = e.target.checked ? selector.value : '';
+          selector.disabled = !e.target.checked;
+          texto.textContent = marca[clave] || 'el de la app';
+        } }),
+        selector, texto),
+      est.errores[`app.marca.${clave}`] && h('div', { class: 'error' }, est.errores[`app.marca.${clave}`]));
+  };
   const archivo = (etiqueta, clave) => h('div', { class: 'campo' },
     h('label', {}, etiqueta),
     h('input', {
@@ -413,7 +439,7 @@ function seccionApp() {
         vacio: 'Ninguno: Monitoreo muestra solo este ambiente', ancho: true,
         ayuda: 'Para ver en Monitoreo el log del otro ambiente. Se puede agregar después.' }),
     ),
-    h('details', { class: 'extra' },
+    desplegable('marca', { class: 'extra' },
       h('summary', {}, 'Marca de la empresa (opcional)'),
       h('div', { class: 'grilla' },
         campo('Nombre', 'app.marca.nombre', { placeholder: 'Integrador' }),
