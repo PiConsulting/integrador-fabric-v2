@@ -26,6 +26,31 @@ Los scripts se ejecutan desde `integrador/`, con una sesión de Azure CLI que te
 
 Instalación, marca configurable por empresa y comandos: [README de la app](./app_integrador/README.md).
 
+## Instalación
+
+Un solo comando instala o actualiza el integrador y su app en un workspace de Fabric:
+
+```bash
+npm install
+npm run instalar -- <nombre-instalacion>          # pregunta los datos la primera vez y los guarda
+npm run instalar -- <nombre-instalacion> --plan   # solo muestra lo que haría
+```
+
+**Requisitos:** Node.js 20 o más y un usuario con rol Admin en el workspace (usa la sesión de `az login` o abre el navegador). Antes, un administrador tiene que preparar lo que requiere permisos que el instalador no debe tener:
+
+- el **service principal** que publica y ejecuta los pipelines, con sus secretos en un Key Vault (el usuario que instala los lee);
+- las **conexiones** de Fabric: una `FabricDataPipelines` y una `Notebook`, ambas con la identidad del workspace, y las de los orígenes. El SP necesita permiso *User* en todas;
+- la **identidad del workspace** (workspace identity) y su acceso de lectura al Key Vault si se usan orígenes con secretos (SharePoint).
+
+**Qué hace:**
+
+1. Sube `nb_int_deploy` al workspace y la corre en modo plan: crear, actualizar, usar existente o conflicto. Si hay conflictos se detiene.
+2. Con tu confirmación, la corre en modo aplicar. Nunca borra, mueve ni pisa nada ajeno; los lakehouses existentes se usan tal cual (necesitan esquemas habilitados) y lo nuevo va ordenado en subcarpetas (`00_despliegue` … `06_app`).
+3. Despliega la app desde una copia propia de la instalación (`instalaciones/<nombre>/app/`), con sus administradores y su marca, y la enlaza con el integrador.
+4. Corre el mantenimiento en simulación como prueba.
+
+La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` (no se versiona). Para actualizar, se corre el mismo comando con una versión nueva del paquete. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
+
 ## Datos de cada instalación
 
 Lo propio de cada empresa no se versiona: `integrador/ambientes/<nombre>.json`, el `.env` de Rayfin de la app (administradores, log, URL y marca) y, si hace falta, una carpeta local `instalaciones/` para su documentación y su logo.
