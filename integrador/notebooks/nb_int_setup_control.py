@@ -18,9 +18,21 @@ else:
     print("Creada: t_int_log_eventos")
 
 # CELL
+# Tablas que lee la app por su conector (ademas del log): se crean vacias si no existen.
+for name, schema in (("t_int_metricas_spark", SCHEMA_SPARK_METRICS), ("t_int_perfil_sugerido", SCHEMA_PROFILE_SUGGESTION)):
+    path = table_path(LH_CONTROL_ID, "dbo", name)
+    if DeltaTable.isDeltaTable(spark, path):
+        print("Ya existe:", name)
+    else:
+        spark.createDataFrame([], stored_schema(schema)).write.format("delta").save(path)
+        print("Creada:", name)
+
+# CELL
 for name, path in [("app_tabla_ingesta", APP_TABLES_PATH), ("app_conexion", APP_CONNECTIONS_PATH),
                    ("app_horario", APP_SCHEDULES_PATH), ("app_habilitacion_prod", APP_PROD_ENABLEMENT_PATH),
                    ("app_origen_base_datos", APP_DB_SOURCE_PATH)]:
     status = "OK" if DeltaTable.isDeltaTable(spark, path) else "FALTA el shortcut"
     print(f"{name}: {status}")
 print("t_int_log_eventos:", spark.read.format("delta").load(LOG_PATH).count(), "eventos")
+# El conector de la app lee estas tablas por el SQL endpoint: se sincroniza para que ya las vea.
+refresh_sql_endpoint()

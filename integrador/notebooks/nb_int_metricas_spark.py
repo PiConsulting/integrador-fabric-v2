@@ -120,18 +120,9 @@ for e in errors[:10]:
 
 # CELL
 # ---------- Guardar metricas ----------
-SCHEMA_METRICS = StructType([
-    StructField("spark_app_id", StringType(), False), StructField("livy_id", StringType()),
-    StructField("id_tabla", StringType()), StructField("id_ejecucion", StringType()),
-    StructField("fecha", TimestampType()), StructField("estado_silver", StringType()),
-    StructField("perfil_computo", StringType()), StructField("environment_id", StringType()),
-    StructField("filas_leidas", LongType()), StructField("duracion_spark_s", LongType()),
-    StructField("n_executors", LongType()), StructField("cores_por_executor", LongType()),
-    StructField("mem_pico_pct", DoubleType()), StructField("heap_pico_gb", DoubleType()),
-    StructField("spill_disco_mb", DoubleType()), StructField("spill_memoria_mb", DoubleType()),
-    StructField("gc_pct", DoubleType()), StructField("cpu_pct", DoubleType()),
-    StructField("entrada_mb", DoubleType()), StructField("medido_en", TimestampType()),
-])
+SCHEMA_METRICS = SCHEMA_SPARK_METRICS
+
+
 def to_decimal(df):
     """double -> decimal(18,1): el conector de la app (SQL endpoint) los expone como decimal."""
     for c in df.schema.fields:
@@ -191,13 +182,7 @@ if DeltaTable.isDeltaTable(spark, METRICS_PATH):
         suggestions.append((t["id_tabla"], t["perfil_computo"], suggested, action, reason, len(rs),
                             float(max(mem)) if mem else None, float(sum(r["spill_disco_mb"] or 0 for r in rs)),
                             max((r["fecha"] for r in rs), default=None), now_ar()))
-    SCHEMA_SUGGESTION = StructType([
-        StructField("id_tabla", StringType(), False), StructField("perfil_actual", StringType()),
-        StructField("perfil_sugerido", StringType()), StructField("accion", StringType()),
-        StructField("motivo", StringType()), StructField("corridas_evaluadas", LongType()),
-        StructField("mem_pico_pct_max", DoubleType()), StructField("spill_disco_mb_total", DoubleType()),
-        StructField("ultima_corrida", TimestampType()), StructField("actualizado_en", TimestampType()),
-    ])
+    SCHEMA_SUGGESTION = SCHEMA_PROFILE_SUGGESTION
     (to_decimal(spark.createDataFrame(suggestions, SCHEMA_SUGGESTION)).write.format("delta").mode("overwrite")
      .option("overwriteSchema", "true").save(SUGGESTION_PATH))
 for s in suggestions:

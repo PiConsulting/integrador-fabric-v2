@@ -14,7 +14,7 @@ from delta.tables import DeltaTable
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.types import (StructType, StructField, StringType, TimestampType,
-                               LongType, DateType, BooleanType)
+                               LongType, DateType, BooleanType, DoubleType, DecimalType)
 
 # Las fechas se guardan como hora local de Argentina sin zona (D03).
 # Con la sesion en UTC, Spark no desplaza los valores al escribirlos.
@@ -767,6 +767,35 @@ SCHEMA_STATE = StructType([
     StructField("id_ejecucion", StringType()),
     StructField("actualizado_en", TimestampType()),
 ])
+
+# Metricas de Spark por corrida y perfil sugerido por tabla (nb_int_metricas_spark). Los double se guardan como
+# decimal(18,1) porque el conector de la app los lee por el SQL endpoint. nb_int_setup_control las crea vacias: el
+# conector de la app falla si alguna de sus tablas no existe.
+SCHEMA_SPARK_METRICS = StructType([
+    StructField("spark_app_id", StringType(), False), StructField("livy_id", StringType()),
+    StructField("id_tabla", StringType()), StructField("id_ejecucion", StringType()),
+    StructField("fecha", TimestampType()), StructField("estado_silver", StringType()),
+    StructField("perfil_computo", StringType()), StructField("environment_id", StringType()),
+    StructField("filas_leidas", LongType()), StructField("duracion_spark_s", LongType()),
+    StructField("n_executors", LongType()), StructField("cores_por_executor", LongType()),
+    StructField("mem_pico_pct", DoubleType()), StructField("heap_pico_gb", DoubleType()),
+    StructField("spill_disco_mb", DoubleType()), StructField("spill_memoria_mb", DoubleType()),
+    StructField("gc_pct", DoubleType()), StructField("cpu_pct", DoubleType()),
+    StructField("entrada_mb", DoubleType()), StructField("medido_en", TimestampType()),
+])
+SCHEMA_PROFILE_SUGGESTION = StructType([
+    StructField("id_tabla", StringType(), False), StructField("perfil_actual", StringType()),
+    StructField("perfil_sugerido", StringType()), StructField("accion", StringType()),
+    StructField("motivo", StringType()), StructField("corridas_evaluadas", LongType()),
+    StructField("mem_pico_pct_max", DoubleType()), StructField("spill_disco_mb_total", DoubleType()),
+    StructField("ultima_corrida", TimestampType()), StructField("actualizado_en", TimestampType()),
+])
+
+
+def stored_schema(schema):
+    """Esquema con el que se guarda: double -> decimal(18,1)."""
+    return StructType([StructField(f.name, DecimalType(18, 1) if isinstance(f.dataType, DoubleType) else f.dataType,
+                                   f.nullable) for f in schema.fields])
 
 
 def read_state():

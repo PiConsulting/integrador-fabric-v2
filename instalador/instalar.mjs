@@ -247,13 +247,14 @@ async function desplegarApp(fabric, cfg, token, tenant) {
     desplegar();
   }
 
-  // Los items de la app van a su subcarpeta (rayfin up no permite elegirla).
+  // La app va a su subcarpeta (rayfin up no permite elegirla). Se mueve el item principal (AppBackend): la base de
+  // datos, la API GraphQL y las funciones son hijos y se mueven con el.
   const carpeta = await fabric.carpeta(ws, [cfg.carpeta, SUB.app].filter(Boolean).join('/'));
   const items = await fabric.lista(`/workspaces/${ws}/items`);
-  for (const it of items.filter((i) => [app.nombre_item, `${app.nombre_item}_gql`].includes(i.displayName)
-    && i.type !== 'SQLEndpoint' && i.folderId !== carpeta)) {
-    await fabric.call('POST', `/workspaces/${ws}/items/${it.id}/move`, { targetFolderId: carpeta })
-      .catch((e) => console.log(`  AVISO: no se pudo mover ${it.displayName} (${it.type}): ${e.message.slice(0, 150)}`));
+  const principal = items.find((i) => i.displayName === app.nombre_item && i.type === 'AppBackend');
+  if (principal && principal.folderId !== carpeta) {
+    await fabric.call('POST', `/workspaces/${ws}/items/${principal.id}/move`, { targetFolderId: carpeta })
+      .catch((e) => console.log(`  AVISO: no se pudo mover la app a ${SUB.app}: ${e.message.slice(0, 200)}`));
   }
   const base = items.find((i) => i.displayName === app.nombre_item && i.type === 'SQLDatabase');
   if (!base) throw new Error(`No se encontro la base de datos ${app.nombre_item} de la app`);
