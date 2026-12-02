@@ -28,6 +28,8 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KV_URL = /^https:\/\/[a-z0-9-]+\.vault\.azure\.net\/?$/i;
 const SECRETO = /^[0-9a-zA-Z-]{1,127}$/;
 const ESPERA_MS = 10_000;
+/** Workspace donde está instalada la app: se propone para el primer ambiente (instalación en un solo workspace). */
+const WORKSPACE_APP = String(import.meta.env.VITE_FABRIC_WORKSPACE_ID ?? '');
 
 const tieneSp = (a?: ConfigAmbiente) => !!(a?.kv_url && a.secreto_client_id && a.secreto_client_secret);
 
@@ -199,7 +201,7 @@ export function AmbientesPage() {
                               secreto_client_secret: ident.secreto_client_secret ?? '',
                               secreto_tenant: ident.secreto_tenant ?? '',
                             }
-                          : VACIO,
+                          : { ...VACIO, workspace_id: identidades.length ? '' : WORKSPACE_APP },
                       })
                     }
                   >

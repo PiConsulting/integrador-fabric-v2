@@ -235,8 +235,24 @@ for param, nombre, obligatoria in (("conexion_pipelines", conexion_pipelines, Tr
     else:
         ids_conexion[param] = c["id"]
         accion(nombre, "Conexion", "usar existente", (c.get("connectionDetails") or {}).get("type", ""))
-if not workspace.get("workspaceIdentity"):
+wi = workspace.get("workspaceIdentity") or {}
+wi_sin_rol = None
+if not wi:
     avisos.append("El workspace no tiene identidad (workspace identity): las conexiones con WI no van a funcionar.")
+else:
+    try:
+        roles_ws = usuario.lista(f"/workspaces/{WS}/roleAssignments")
+        rol_wi = next((r["role"] for r in roles_ws
+                       if (r.get("principal") or {}).get("id", "").lower() == wi["servicePrincipalId"].lower()), None)
+        if rol_wi in (None, "Viewer"):
+            wi_sin_rol = wi["servicePrincipalId"]
+            accion("identidad del workspace", "Identidad", "asignar Contributor",
+                   "las notebooks corren con ella y necesitan escribir en los lakehouses")
+        else:
+            accion("identidad del workspace", "Identidad", "usar existente", f"rol {rol_wi}")
+    except Exception:
+        avisos.append("No se pudo leer el rol de la identidad del workspace (requiere rol Admin): verificar que tenga "
+                      "Contributor.")
 
 # Service principal.
 fabric_sp, sp_oid = None, None
@@ -352,6 +368,11 @@ def crear_o_actualizar(cliente, nombre, tipo, sub, definicion):
 
 
 resultado = {}
+# 0. Rol de la identidad del workspace
+if wi_sin_rol:
+    usuario.call("POST", f"/workspaces/{WS}/roleAssignments",
+                 {"principal": {"id": wi_sin_rol, "type": "ServicePrincipal"}, "role": "Contributor"})
+    resultado["rol_identidad_workspace"] = "Contributor"
 # 1. Lakehouses
 for rol, nombre in (("bronze", lh_bronze), ("silver", lh_silver), ("control", lh_control)):
     if rol not in info_lh:

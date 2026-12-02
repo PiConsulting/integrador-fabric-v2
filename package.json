@@ -1,0 +1,15 @@
+{
+  "name": "integrador-fabric",
+  "private": true,
+  "type": "module",
+  "description": "Integrador de ingesta para Microsoft Fabric: instalador del integrador y de su app.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "instalar": "node instalador/instalar.mjs"
+  },
+  "dependencies": {
+    "@azure/identity": "^4.10.0"
+  }
+}

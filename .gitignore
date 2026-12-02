@@ -10,3 +10,6 @@ integrador/ambientes/*.json
 
 # Datos de cada instalacion (documentacion propia, logo): locales, no se versionan
 instalaciones/
+
+# Dependencias del instalador
+node_modules/
