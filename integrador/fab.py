@@ -1,4 +1,8 @@
-import json, os, subprocess, time, base64, urllib.parse, urllib.request, urllib.error
+import json, os, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'despliegue'))
+import notebooks as _nb  # noqa: E402
+from pipelines import pipeline_definition  # noqa: E402,F401
 
 BASE = 'https://api.fabric.microsoft.com/v1'
 _DIR = os.path.dirname(os.path.abspath(__file__))
@@ -84,10 +88,6 @@ def lro(st, h, b):
         if state in ('Failed', 'Undefined'):
             return 500, b2
     return 408, b'timeout'
-
-
-def b64(s):
-    return base64.b64encode(s.encode('utf-8')).decode()
 
 
 def list_items(type_=None):
@@ -185,25 +185,5 @@ def get_definition(item_id, fmt=None):
 
 
 def notebook_definition(cells, default_lakehouse=None):
-    """cells: lista de (source, es_parametros)."""
-    meta = {'language_info': {'name': 'python'},
-            'kernel_info': {'name': 'synapse_pyspark'},
-            'kernelspec': {'name': 'synapse_pyspark', 'display_name': 'Synapse PySpark'},
-            'dependencies': {}}
-    if default_lakehouse:
-        lh_id, lh_name = default_lakehouse
-        meta['dependencies']['lakehouse'] = {'default_lakehouse': lh_id, 'default_lakehouse_name': lh_name,
-                                             'default_lakehouse_workspace_id': WS,
-                                             'known_lakehouses': [{'id': lh_id}]}
-    nb = {'nbformat': 4, 'nbformat_minor': 5, 'metadata': meta, 'cells': []}
-    for src, params in cells:
-        cell = {'cell_type': 'code', 'source': src.strip('\n').splitlines(keepends=True), 'execution_count': None,
-                'outputs': [], 'metadata': {}}
-        if params:
-            cell['metadata']['tags'] = ['parameters']
-        nb['cells'].append(cell)
-    return {'format': 'ipynb', 'parts': [{'path': 'notebook-content.ipynb', 'payload': b64(json.dumps(nb, ensure_ascii=False)), 'payloadType': 'InlineBase64'}]}
-
-
-def pipeline_definition(content):
-    return {'parts': [{'path': 'pipeline-content.json', 'payload': b64(json.dumps(content, ensure_ascii=False, indent=2)), 'payloadType': 'InlineBase64'}]}
+    """cells: lista de (source, es_parametros). Ver despliegue/notebooks.py."""
+    return _nb.notebook_definition(cells, WS, default_lakehouse)

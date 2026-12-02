@@ -1,39 +1,20 @@
-import ast
-import re
+"""Crea o actualiza notebooks del integrador en el workspace del ambiente. Uso: python deploy.py nb_int_utils [...]"""
+import os
 import sys
 
-from fab import *
+from fab import AMBIENTE, WS, create_item, folder_id, item_id, update_definition
 
-# Marcadores en el fuente de las notebooks que dependen del workspace: {{id:<Tipo>:<nombre>}} se reemplaza por el id
-# del item con ese nombre (por ejemplo, el environment por defecto de %%configure).
-PLACEHOLDER = re.compile(r'\{\{id:(\w+):([\w.-]+)\}\}')
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "despliegue"))
+from notebooks import celdas, notebook_definition, resolver_marcadores, validar_sintaxis  # noqa: E402
+
 CONTROL_LAKEHOUSE = 'lh_int_control'
 
 
-def cells_from(path):
-    out = []; cur = None
-    for line in open(path, encoding='utf-8').read().splitlines(keepends=True):
-        if line.startswith('# CELL'):
-            if cur is not None:
-                out.append((''.join(cur[1]), cur[0]))
-            cur = (('PARAMETERS' in line), [])
-        else:
-            cur[1].append(line)
-    out.append((''.join(cur[1]), cur[0]))
-    return out
-
-
-def resolve_placeholders(src):
-    return PLACEHOLDER.sub(lambda m: item_id(m.group(2), m.group(1)), src)
-
-
 def deploy(name):
-    cells = [(resolve_placeholders(src), params) for src, params in cells_from(f'notebooks/{name}.py')]
-    for src, _ in cells:
-        if src.lstrip().startswith('%%'):
-            continue  # celdas magic (%%configure): no son Python
-        ast.parse('\n'.join(l for l in src.splitlines() if not l.strip().startswith('%run')))
-    definition = notebook_definition(cells, default_lakehouse=(item_id(CONTROL_LAKEHOUSE, 'Lakehouse'), CONTROL_LAKEHOUSE))
+    with open(f'notebooks/{name}.py', encoding='utf-8') as f:
+        lista = [(resolver_marcadores(src, item_id), params) for src, params in celdas(f.read())]
+    validar_sintaxis(lista, name)
+    definition = notebook_definition(lista, WS, (item_id(CONTROL_LAKEHOUSE, 'Lakehouse'), CONTROL_LAKEHOUSE))
     it, status = create_item(name, 'Notebook', folder_id(AMBIENTE['carpeta']), definition=definition)
     if status == 'ya existia':
         update_definition(it['id'], definition)
