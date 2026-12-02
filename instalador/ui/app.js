@@ -404,7 +404,7 @@ function seccionApp() {
   const color = (etiqueta, clave, porDefecto) => {
     // Se actualiza en el lugar: volver a dibujar la pagina cerraria el desplegable de la marca.
     const selector = h('input', { type: 'color', value: marca[clave] || porDefecto, disabled: !marca[clave],
-      oninput: (e) => { marca[clave] = e.target.value; texto.textContent = e.target.value; } });
+      oninput: (e) => { marca[clave] = e.target.value; texto.textContent = e.target.value; actualizarVista(); } });
     const texto = h('span', { class: 'ayuda', style: 'margin:0' }, marca[clave] || 'el de la app');
     return h('div', { class: 'campo' },
       h('label', {}, etiqueta),
@@ -413,6 +413,7 @@ function seccionApp() {
           marca[clave] = e.target.checked ? selector.value : '';
           selector.disabled = !e.target.checked;
           texto.textContent = marca[clave] || 'el de la app';
+          actualizarVista();
         } }),
         selector, texto),
       est.errores[`app.marca.${clave}`] && h('div', { class: 'error' }, est.errores[`app.marca.${clave}`]));
@@ -425,7 +426,7 @@ function seccionApp() {
         const f = e.target.files[0];
         if (!f) return;
         const lector = new FileReader();
-        lector.onload = () => { est.archivos[clave] = { nombre: f.name, datos: lector.result }; };
+        lector.onload = () => { est.archivos[clave] = { nombre: f.name, datos: lector.result }; actualizarVista(); };
         lector.readAsDataURL(f);
       },
     }),
@@ -434,16 +435,18 @@ function seccionApp() {
   return h('div', {},
     h('div', { class: 'grilla' },
       campo('Nombre del item de la app', 'app.nombre_item', { ayuda: 'Si se borró una app con este nombre hace poco, Fabric lo reserva un tiempo.' }),
-      campo('Administradores', 'app.admins', { ayuda: 'Emails separados por coma.' }),
+      campo('Administradores', 'app.admins', { ayuda: 'Emails separados por coma.', alCambiar: actualizarVista }),
       cfg.ambiente !== 'DEV_PROD' && selector('Workspace del otro ambiente (opcional)', 'app.workspace_otro_ambiente', opcionesWorkspace().filter((o) => o.valor !== cfg.workspace_id), {
         vacio: 'Ninguno: Monitoreo muestra solo este ambiente', ancho: true,
         ayuda: 'Para ver en Monitoreo el log del otro ambiente. Se puede agregar después.' }),
     ),
     desplegable('marca', { class: 'extra' },
       h('summary', {}, 'Marca de la empresa (opcional)'),
+      vistaPrevia(),
       h('div', { class: 'grilla' },
-        campo('Nombre', 'app.marca.nombre', { placeholder: 'Integrador' }),
-        campo('Fuente de Google Fonts', 'app.marca.fuente', { placeholder: 'la del sistema' }),
+        campo('Nombre', 'app.marca.nombre', { placeholder: 'Integrador', alCambiar: actualizarVista }),
+        campo('Fuente de Google Fonts', 'app.marca.fuente', { placeholder: 'la del sistema', alCambiar: actualizarVista,
+          ayuda: 'El nombre exacto, por ejemplo Quicksand o Roboto.' }),
         archivo('Logo', 'logo'),
         archivo('Ícono de la pestaña', 'icono'),
         color('Color primario', 'color_primario', '#1f4e79'),
@@ -490,6 +493,68 @@ async function verPlan() {
   } catch (e) {
     return barra(e.message, h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
   }
+}
+
+// ---------------------------------------------------------------- Vista previa de la marca
+
+/** Valores por defecto de la app (vite.config.ts) cuando la marca no los define. */
+const MARCA_APP = { nombre: 'Integrador', primario: '#1f4e79', acento: '#2e86de', texto: '#1f2937' };
+let vista = null;
+let fuenteCargada = '';
+
+/** Imagen de la marca: la recien elegida (data URL) o la ya guardada en la instalacion. */
+function imagenMarca(clave) {
+  if (est.archivos[clave]) return est.archivos[clave].datos;
+  const ruta = est.cfg?.app?.marca?.[clave];
+  if (!ruta || est.nueva) return '';
+  return `/api/marca?nombre=${encodeURIComponent(est.nombre)}&archivo=${encodeURIComponent(clave)}&t=${encodeURIComponent(TOKEN)}`;
+}
+
+/** Cabecera de la app como queda con la marca elegida (misma estructura y mezclas de color que Layout.tsx). */
+function vistaPrevia() {
+  vista = h('div', { class: 'vp' });
+  actualizarVista();
+  return h('div', { class: 'vp-marco' },
+    h('div', { class: 'vp-titulo' }, 'Vista previa de la app'),
+    vista);
+}
+
+function actualizarVista() {
+  if (!vista) return;
+  const m = est.cfg?.app?.marca ?? {};
+  const nombre = m.nombre || MARCA_APP.nombre;
+  const fuente = (m.fuente ?? '').trim();
+  if (fuente && fuente !== fuenteCargada && /^[A-Za-z0-9 ]+$/.test(fuente)) {
+    fuenteCargada = fuente;
+    document.head.append(h('link', { rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fuente)}:wght@400;600;700&display=swap` }));
+  }
+  vista.style.setProperty('--p', m.color_primario || MARCA_APP.primario);
+  vista.style.setProperty('--a', m.color_acento || MARCA_APP.acento);
+  vista.style.setProperty('--t', m.color_texto || MARCA_APP.texto);
+  vista.style.setProperty('--f', fuente ? `'${fuente}', ui-sans-serif, system-ui, 'Segoe UI', sans-serif` : "ui-sans-serif, system-ui, 'Segoe UI', sans-serif");
+  const logo = imagenMarca('logo');
+  const icono = imagenMarca('icono');
+  const email = (est.cfg?.app?.admins ?? '').split(',')[0].trim() || 'usuario@empresa.com';
+  vista.replaceChildren(
+    h('div', { class: 'vp-pestana' },
+      icono ? h('img', { src: icono, alt: '' }) : h('span', { class: 'vp-icono' }),
+      h('span', {}, nombre)),
+    h('div', { class: 'vp-cabecera' },
+      h('div', { class: 'vp-fila' },
+        h('div', { class: 'vp-izq' },
+          logo ? h('img', { src: logo, alt: nombre, class: 'vp-logo' }) : h('span', { class: 'vp-nombre' }, nombre),
+          h('span', { class: 'vp-producto' }, 'Integrador')),
+        h('div', { class: 'vp-der' },
+          h('span', { class: 'vp-admin' }, 'Administrador'),
+          h('span', { class: 'vp-email' }, email),
+          h('span', { class: 'vp-salir' }, 'Salir'))),
+      h('div', { class: 'vp-menu' },
+        ['Tablas', 'Nueva tabla', 'Monitoreo', 'Conexiones', 'Orígenes', 'Ambientes'].map((t, i) => h('span', { class: i === 0 ? 'activo' : '' }, t))),
+      h('div', { class: 'vp-franja' }, h('div'), h('div'))),
+    h('div', { class: 'vp-cuerpo' },
+      h('div', {}, h('div', { class: 'vp-h1' }, 'Tablas'), h('div', { class: 'vp-sub' }, 'Tablas registradas en el integrador y estado de su última carga.')),
+      h('span', { class: 'vp-boton' }, 'Nueva tabla')),
+  );
 }
 
 // ---------------------------------------------------------------- Consola de eventos

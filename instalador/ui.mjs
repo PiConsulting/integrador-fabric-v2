@@ -8,9 +8,9 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Fabric } from './fabric.mjs';
@@ -24,6 +24,7 @@ const TOKEN = randomBytes(24).toString('hex');
 const ESTATICOS = { '/': 'index.html', '/app.js': 'app.js', '/estilos.css': 'estilos.css', '/logo-pi.png': 'logo-pi.png', '/favicon.svg': 'favicon.svg' };
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const EXT_IMAGEN = { 'image/png': '.png', 'image/svg+xml': '.svg', 'image/jpeg': '.jpg', 'image/x-icon': '.ico', 'image/vnd.microsoft.icon': '.ico' };
+const TIPOS_IMAGEN = { '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon' };
 
 let sesion = null;
 let fabric = null;
@@ -207,6 +208,18 @@ const servidor = createServer(async (req, res) => {
   const token = req.headers['x-token'] ?? url.searchParams.get('t');
   if (token !== TOKEN) return responder(res, 401, { error: 'Token invalido.' });
 
+  // Logo o icono ya guardado de una instalacion, para la vista previa de la marca.
+  if (url.pathname === '/api/marca') {
+    const nombre = url.searchParams.get('nombre') ?? '';
+    const clave = url.searchParams.get('archivo');
+    const ruta = NOMBRE_INSTALACION.test(nombre) && ['logo', 'icono'].includes(clave) ? leerConfig(nombre)?.app?.marca?.[clave] : null;
+    const base = dirInstalacion(nombre);
+    const archivo = ruta ? resolve(base, ruta) : null;
+    const tipo = archivo && TIPOS_IMAGEN[extname(archivo).toLowerCase()];
+    if (!archivo || !tipo || !archivo.startsWith(base) || !existsSync(archivo)) return responder(res, 404, { error: 'No existe.' });
+    res.writeHead(200, { 'Content-Type': tipo, 'Cache-Control': 'no-store' });
+    return res.end(readFileSync(archivo));
+  }
   if (url.pathname === '/api/eventos') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     for (const e of ejecucion.eventos) res.write(`data: ${JSON.stringify(e)}\n\n`);
