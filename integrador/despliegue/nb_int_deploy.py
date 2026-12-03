@@ -372,7 +372,9 @@ def enlazar_app(id_control):
 
 
 def probar():
-    """Mantenimiento en simulacion: ejercita pipeline, notebooks, identidades y la lectura de las tablas de la app."""
+    """Mantenimiento en simulacion: ejercita pipeline, notebooks, identidades y la lectura de las tablas de la app.
+    El instalador no la usa (la lanza el mismo despues de esta notebook): aca pide otra sesion de Spark, y en
+    capacidades chicas (F2) espera a que esta termine."""
     j = correr(existente("pl_int_mantenimiento", "DataPipeline")["id"], "Pipeline", {"dry_run": "1"})
     return j.get("status")
 
@@ -571,9 +573,12 @@ print("Pipelines publicados:", len(ids_pipelines))
 
 # 6. Log del integrador y shortcuts a la base de la app
 
-j = correr(existente("nb_int_setup_control", "Notebook")["id"], "RunNotebook")
-if j.get("status") != "Completed":
-    raise RuntimeError(f"nb_int_setup_control termino {j.get('status')}: {(j.get('failureReason') or {}).get('message', '')[:400]}")
+# En la misma sesion de Spark: lanzarla como job aparte pide otra sesion, y en capacidades chicas (F2) queda en cola
+# esperando a esta notebook, que a su vez la espera a ella.
+try:
+    print(notebookutils.notebook.run("nb_int_setup_control", 1800))
+except Exception as e:
+    raise RuntimeError(f"nb_int_setup_control fallo: {str(e)[:600]}") from None
 if app_workspace_id.strip() and app_base_datos_id.strip():
     resultado["shortcuts"] = enlazar_app(id_lh["control"])
 

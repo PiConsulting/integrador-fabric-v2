@@ -330,6 +330,24 @@ async function desplegarApp(ctx, token, tenant) {
   return { url: urlActual(), baseDatosId: base.id };
 }
 
+/**
+ * Prueba de humo: el mantenimiento en simulacion ejercita pipeline, notebooks, identidades y la lectura de las tablas de
+ * la app. La lanza el instalador cuando nb_int_deploy ya termino: lanzada desde adentro pediria una segunda sesion de
+ * Spark, y en capacidades chicas (F2) quedaria esperando a la primera.
+ */
+async function probar(fabric, cfg, log) {
+  const pl = (await fabric.lista(`/workspaces/${cfg.workspace_id}/items?type=DataPipeline`)).find((i) => i.displayName === 'pl_int_mantenimiento');
+  if (!pl) throw new Error('No se encontro pl_int_mantenimiento para la prueba');
+  log('Prueba de humo: mantenimiento en simulación (pipeline, notebooks e identidades)…');
+  const j = await fabric.correrJob(cfg.workspace_id, pl.id, 'Pipeline', { dry_run: '1' });
+  if (j.status !== 'Completed') {
+    throw new Error(`La prueba de humo (pl_int_mantenimiento en simulación) terminó ${j.status}: `
+      + `${j.failureReason?.message ?? 'ver la corrida en Fabric'}`.slice(0, 1500));
+  }
+  log('Prueba de humo OK.');
+  return 'Completed';
+}
+
 /** Base de datos de la app instalada en otro workspace (la de PROD, para un integrador de DEV). */
 async function enlaceAppExterna(fabric, externa) {
   const nombreItem = externa.nombre_item || 'app_int_integrador';
@@ -438,6 +456,8 @@ export async function aplicar(ctx, plId, opciones = {}) {
   const avisos = [];
   const aviso = ctx.aviso;
   ctx.aviso = (t) => { avisos.push(t); aviso(t); };
+  const etapa = ctx.etapa;
+  ctx.etapa = (t) => { ctx.etapaActual = t; etapa(t); };
   const r = esDoble(ctx.cfg) ? await aplicarDoble(ctx, plId, opciones) : await aplicarUno(ctx, plId, opciones);
   return { ...r, avisos };
 }
@@ -450,8 +470,10 @@ async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
   let enlaceApp = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
   if (cfg.app?.instalar === 'n' && cfg.app_externa?.workspace_id) enlaceApp = await enlaceAppExterna(fabric, cfg.app_externa);
   ctx.log('Creando o actualizando lakehouses, environments, notebooks y pipelines...');
-  let r = await correrDeploy(fabric, cfg, plId, 'aplicar', { paquete: ctx.paquete, ...enlaceApp, prueba: enlaceApp.app_base_datos_id && conPrueba ? '1' : '0' });
+  let r = await correrDeploy(fabric, cfg, plId, 'aplicar', { paquete: ctx.paquete, ...enlaceApp, prueba: '0' });
   ctx.log(`Resultado: ${JSON.stringify(r.resultado)}`);
+  let enlazado = !!enlaceApp.app_base_datos_id;
+  let probar_ = enlazado && conPrueba;
 
   let app = null;
   if (cfg.app?.instalar === 's' && !sinApp) {
@@ -461,10 +483,18 @@ async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
       cfg.app_base_datos_id = app.baseDatosId;
       guardarConfig(ctx.nombre, cfg);
       ctx.etapa('Enlace con la app y prueba');
-      ctx.log('Creando los shortcuts hacia la base de la app y corriendo el mantenimiento en simulación…');
-      r = await correrDeploy(fabric, cfg, plId, 'enlazar', { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '1' });
+      ctx.log('Creando los shortcuts hacia la base de la app…');
+      r = await correrDeploy(fabric, cfg, plId, 'enlazar', { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '0' });
       ctx.log(`Resultado: ${JSON.stringify(r.resultado)}`);
+      enlazado = true;
+      probar_ = true;
     }
+  }
+  if (probar_) {
+    if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
+    await probar(fabric, cfg, ctx.log);
+  } else if (conPrueba && !enlazado) {
+    ctx.aviso('Prueba de humo omitida: el integrador todavía no está enlazado con una app.');
   }
   for (const a of r.avisos ?? []) ctx.aviso(a);
   return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null };
@@ -481,7 +511,7 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
   const enlace = cfg.app_base_datos_id ? { app_workspace_id: cfg.workspace_id, app_base_datos_id: cfg.app_base_datos_id } : {};
   let r = await ambos(async (amb, c, log) => {
     log('Creando o actualizando lakehouses, environments, notebooks y pipelines...');
-    const res = await correrDeploy(fabric, c, plId[amb], 'aplicar', { paquete: ctx.paquete, ...enlace, prueba: enlace.app_base_datos_id && conPrueba ? '1' : '0' });
+    const res = await correrDeploy(fabric, c, plId[amb], 'aplicar', { paquete: ctx.paquete, ...enlace, prueba: '0' });
     log(`Resultado: ${JSON.stringify(res.resultado)}`);
     return res;
   });
@@ -491,6 +521,8 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
       { principal: { id: acceso.id, type: 'ServicePrincipal' }, role: 'Viewer' });
     ctx.log('Identidad del workspace de DEV: rol Viewer en el workspace de PROD.');
   }
+  let enlazado = !!enlace.app_base_datos_id;
+  let probar_ = enlazado && conPrueba;
 
   let app = null;
   if (!sinApp) {
@@ -501,13 +533,21 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
       guardarConfig(ctx.nombre, cfg);
       ctx.etapa('Enlace con la app y prueba');
       r = await ambos(async (amb, c, log) => {
-        log('Creando los shortcuts hacia la base de la app y corriendo el mantenimiento en simulación…');
+        log('Creando los shortcuts hacia la base de la app…');
         const res = await correrDeploy(fabric, c, plId[amb], 'enlazar',
-          { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '1' });
+          { paquete: ctx.paquete, app_workspace_id: cfg.workspace_id, app_base_datos_id: app.baseDatosId, prueba: '0' });
         log(`Resultado: ${JSON.stringify(res.resultado)}`);
         return res;
       });
+      enlazado = true;
+      probar_ = true;
     }
+  }
+  if (probar_) {
+    if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
+    await ambos((amb, c, log) => probar(fabric, c, log));
+  } else if (conPrueba && !enlazado) {
+    ctx.aviso('Prueba de humo omitida: el integrador todavía no está enlazado con una app.');
   }
   ['PROD', 'DEV'].forEach((amb, i) => avisosDeploy.push(...(r[i].avisos ?? []).map((a) => `[${amb}] ${a}`)));
   for (const a of avisosDeploy) ctx.aviso(a);

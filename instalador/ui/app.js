@@ -658,6 +658,7 @@ function etapasEsperadas() {
   const lista = [doble ? 'Integrador en PROD y DEV' : 'Integrador'];
   if (conApp) lista.push('App');
   if (conApp && est.primeraVez) lista.push('Enlace con la app y prueba');
+  else if (est.prueba) lista.push('Prueba de humo');
   for (const e of est.eventos) if (e.tipo === 'etapa' && e.texto !== 'Plan' && !lista.includes(e.texto)) lista.push(e.texto);
   return lista;
 }
@@ -680,6 +681,7 @@ const DESCRIPCION = {
   'Integrador en PROD y DEV': 'Lakehouses, environments, notebooks, pipelines y programación, en los dos workspaces en paralelo',
   App: 'Compila y publica la app (la primera vez instala dependencias y despliega dos veces)',
   'Enlace con la app y prueba': 'Shortcuts hacia la base de la app y mantenimiento en simulación',
+  'Prueba de humo': 'Mantenimiento en simulación: pipeline, notebooks e identidades',
 };
 
 function listaEtapas() {
