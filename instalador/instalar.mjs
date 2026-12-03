@@ -2,7 +2,7 @@
 /**
  * Instalador del integrador, version de consola (para automatizar; la forma habitual es el formulario: ui.mjs).
  *
- *   npm run instalar:consola -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar] [--prueba]
+ *   npm run instalar:consola -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar] [--prueba] [--solo-prueba]
  *
  * La prueba de humo (mantenimiento en simulacion) corre siempre en la primera instalacion; en las actualizaciones,
  * solo con --prueba. La configuracion se guarda en <instalaciones>/<nombre>/instalacion.json (ver nucleo.mjs).
@@ -11,14 +11,14 @@ import { createInterface } from 'node:readline/promises';
 
 import {
   GUID, NOMBRE_INSTALACION, POR_DEFECTO, VERSION, aplicar, guardarConfig, iniciarSesion, leerConfig, planificar,
-  validarConfig,
+  repetirPrueba, validarConfig,
 } from './nucleo.mjs';
 
 const args = process.argv.slice(2);
 const nombre = args.find((a) => !a.startsWith('--'));
 const flag = (f) => args.includes(f);
 if (!nombre || !NOMBRE_INSTALACION.test(nombre)) {
-  console.error('Uso: npm run instalar:consola -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar] [--prueba]');
+  console.error('Uso: npm run instalar:consola -- <nombre-instalacion> [--plan] [--sin-app] [--si] [--reconfigurar] [--prueba] [--solo-prueba]');
   console.error('El nombre identifica la instalacion (minusculas, numeros, - y _), por ejemplo empresa-prod.');
   process.exit(1);
 }
@@ -145,9 +145,29 @@ async function main() {
     console.log(`  App: ${r.app}`);
     console.log(`  Pendiente en la app: pantalla Ambientes -> ${r.ambiente} -> Configurar (workspace y service principal).`);
   }
+  mostrarPruebas(r.pruebas);
 }
 
-main().catch((e) => {
+/** Resultado de la prueba de humo; si fallo, sale con codigo 3 (instalado, pero la prueba no paso). */
+function mostrarPruebas(pruebas = []) {
+  for (const p of pruebas) console.log(`  Prueba de humo ${p.ambiente ?? ''}: ${p.ok ? 'OK' : `FALLO - ${p.error}`}`);
+  if (pruebas.some((p) => !p.ok)) {
+    console.error(`\nLa prueba de humo fallo. Corregir la causa y repetirla con: npm run instalar:consola -- ${nombre} --solo-prueba`);
+    process.exitCode = 3;
+  }
+}
+
+/** --solo-prueba: repite el mantenimiento en simulacion en los workspaces de la instalacion, sin reinstalar. */
+async function soloPrueba() {
+  const cfg = leerConfig(nombre);
+  if (!cfg) throw new Error(`No existe la instalacion ${nombre}`);
+  ctxBase.etapa('Inicio de sesion');
+  const sesion = await iniciarSesion({ tenant: cfg.tenant_id });
+  console.log(`  ${sesion.usuario} (tenant ${sesion.tenant})`);
+  mostrarPruebas(await repetirPrueba({ ...ctxBase, nombre, cfg, sesion }));
+}
+
+(flag('--solo-prueba') ? soloPrueba() : main()).catch((e) => {
   console.error(`\nERROR: ${e.message}`);
   process.exit(1);
 });

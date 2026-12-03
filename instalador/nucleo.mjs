@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { AzureCliCredential, InteractiveBrowserCredential } from '@azure/identity';
 
-import { Fabric, definicionNotebook, definicionPipeline } from './fabric.mjs';
+import { Fabric, definicionNotebook, definicionNotebookPython, definicionPipeline } from './fabric.mjs';
 
 export const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const APP_FUENTE = join(RAIZ, 'app_integrador');
@@ -392,6 +392,87 @@ async function probar(fabric, cfg, log) {
   return 'Completed';
 }
 
+/**
+ * Prueba real de las conexiones del integrador: un pipeline minimo usa cada una (una actividad de notebook con la
+ * conexion Notebook sobre una notebook de Python vacia, sin Spark, y una invocacion a un pipeline vacio con la conexion
+ * FabricDataPipelines). Que existan y sean del tipo correcto no alcanza: tienen que autenticar. Devuelve filas del plan.
+ */
+async function verificarConexiones(fabric, cfg, log) {
+  const ws = cfg.workspace_id;
+  const conexiones = await fabric.lista('/connections');
+  const id = (nombre) => conexiones.find((c) => c.displayName === nombre)?.id;
+  const idPipelines = id(cfg.conexion_pipelines);
+  const idNotebook = cfg.conexion_notebook ? id(cfg.conexion_notebook) : null;
+  // Si no existen, el plan de nb_int_deploy ya las marca como conflicto.
+  if (!idPipelines || (cfg.conexion_notebook && !idNotebook)) return [];
+  log('Probando las conexiones (un pipeline mínimo que usa cada una)…');
+  const carpeta = await fabric.carpeta(ws, [cfg.carpeta, SUB.despliegue].filter(Boolean).join('/'));
+  const vacio = await fabric.crearOActualizar(ws, 'pl_int_vacio', 'DataPipeline', carpeta, definicionPipeline({
+    properties: { description: 'Pipeline vacio: lo invoca pl_int_verificar para probar la conexion FabricDataPipelines.',
+      activities: [{ name: 'Esperar', type: 'Wait', dependsOn: [], typeProperties: { waitTimeInSeconds: 1 } }] },
+  }));
+  const actividades = [{
+    name: 'Conexion FabricDataPipelines', type: 'InvokePipeline', dependsOn: [], policy: { timeout: '0.00:15:00', retry: 0 },
+    typeProperties: { waitOnCompletion: true, operationType: 'InvokeFabricPipeline', pipelineId: vacio, workspaceId: ws, parameters: {} },
+    externalReferences: { connection: idPipelines },
+  }];
+  if (idNotebook) {
+    const nb = await fabric.crearOActualizar(ws, 'nb_int_verificar', 'Notebook', carpeta,
+      definicionNotebookPython('# La corre pl_int_verificar para probar la conexion Notebook.\nprint("ok")\n'));
+    actividades.push({
+      name: 'Conexion Notebook', type: 'TridentNotebook', dependsOn: [], policy: { timeout: '0.00:20:00', retry: 0 },
+      typeProperties: { notebookId: nb, workspaceId: ws, parameters: {} },
+      externalReferences: { connection: idNotebook },
+    });
+  }
+  const pl = await fabric.crearOActualizar(ws, 'pl_int_verificar', 'DataPipeline', carpeta, definicionPipeline({
+    properties: { description: 'Prueba de las conexiones del integrador (la corre el instalador al armar el plan).', activities: actividades },
+  }));
+  const job = await fabric.correrJob(ws, pl, 'Pipeline', null, 30);
+  const corridas = (await fabric.call('POST', `/workspaces/${ws}/datapipelines/pipelineruns/${job.id}/queryactivityruns`,
+    { filters: [], lastUpdatedAfter: '2020-01-01T00:00:00Z', lastUpdatedBefore: '2100-01-01T00:00:00Z' })).value ?? [];
+  return actividades.map((a) => {
+    const nombre = a.name === 'Conexion Notebook' ? cfg.conexion_notebook : cfg.conexion_pipelines;
+    const r = corridas.find((c) => c.activityName === a.name);
+    const ok = r?.status === 'Succeeded';
+    return {
+      objeto: nombre, tipo: 'Conexión', accion: ok ? 'verificada' : 'conflicto',
+      detalle: ok ? 'probada: autentica y ejecuta'
+        : `no funciona: ${(r?.error?.message ?? job.failureReason?.message ?? `la prueba terminó ${job.status}`).slice(0, 400)}`,
+    };
+  });
+}
+
+/** Archivos que la app necesita para desplegarse (rayfin up los exige); si falta alguno, el paquete esta incompleto. */
+function filasPaqueteApp() {
+  const requeridos = ['package.json', 'rayfin/rayfin.yml', 'rayfin/functions/package.json', 'rayfin/functions/host.json',
+    'rayfin/functions/src/function_app.ts'];
+  const faltan = requeridos.filter((r) => !existsSync(join(APP_FUENTE, r)));
+  return faltan.length
+    ? [{ objeto: 'app_integrador', tipo: 'Paquete', accion: 'conflicto', detalle: `paquete incompleto, falta ${faltan.join(', ')}: usar otra versión del instalador` }]
+    : [];
+}
+
+/** Como probar, pero sin cortar la instalacion: lo ya instalado queda; se informa y se puede repetir. */
+async function probarSinCortar(fabric, cfg, amb, ctx) {
+  const log = amb ? conPrefijo(ctx, amb) : ctx.log;
+  try {
+    await probar(fabric, cfg, log);
+    return { ambiente: amb ?? cfg.ambiente, ok: true };
+  } catch (e) {
+    log(`La prueba de humo falló: ${e.message}`, 'aviso');
+    return { ambiente: amb ?? cfg.ambiente, ok: false, error: e.message };
+  }
+}
+
+/** Repite solo la prueba de humo en los workspaces de la instalacion (despues de corregir, por ejemplo, una conexion). */
+export async function repetirPrueba(ctx) {
+  ctx.fabric ??= new Fabric(ctx.sesion.token);
+  ctx.etapa('Prueba de humo');
+  const ambientes = esDoble(ctx.cfg) ? ['PROD', 'DEV'] : [null];
+  return Promise.all(ambientes.map((amb) => probarSinCortar(ctx.fabric, amb ? cfgAmbiente(ctx.cfg, amb) : ctx.cfg, amb, ctx)));
+}
+
 /** Base de datos de la app instalada en otro workspace (la de PROD, para un integrador de DEV). */
 async function enlaceAppExterna(fabric, externa) {
   const nombreItem = externa.nombre_item || 'app_int_integrador';
@@ -464,41 +545,44 @@ export async function planificar(ctx) {
   // El zip no se guarda en la configuracion: cada version del instalador usa su release.
   ctx.paquete = ctx.cfg.paquete || (await paquete(ctx.log));
   ctx.etapa('Plan');
-  if (!esDoble(ctx.cfg)) {
-    ctx.log('Subiendo nb_int_deploy al workspace...');
-    const plId = await prepararDespliegue(ctx.fabric, ctx.cfg);
-    ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark)...');
-    const plan = await correrDeploy(ctx.fabric, ctx.cfg, plId, 'plan', { paquete: ctx.paquete });
-    if (ctx.cfg.app?.instalar === 's') plan.plan = [...(plan.plan ?? []), await filaApp(ctx, ctx.cfg)];
-    return { plId, plan };
-  }
-  const ramas = await Promise.all(['PROD', 'DEV'].map(async (amb) => {
-    const log = conPrefijo(ctx, amb);
-    const c = cfgAmbiente(ctx.cfg, amb);
+  const conApp = esDoble(ctx.cfg) || ctx.cfg.app?.instalar === 's';
+  // Cada rama: plan de nb_int_deploy y, con su sesion de Spark ya liberada, la prueba real de las conexiones.
+  const rama = async (amb, c, log) => {
     log('Subiendo nb_int_deploy al workspace...');
     const plId = await prepararDespliegue(ctx.fabric, c);
     log('Corriendo el plan en Fabric (arranca una sesión de Spark)...');
-    return { amb, plId, plan: await correrDeploy(ctx.fabric, c, plId, 'plan', { paquete: ctx.paquete }) };
-  }));
-  const filas = ramas.flatMap((r) => (r.plan.plan ?? []).map((p) => ({ ...p, ambiente: r.amb })));
+    const plan = await correrDeploy(ctx.fabric, c, plId, 'plan', { paquete: ctx.paquete });
+    const conexiones = await verificarConexiones(ctx.fabric, c, log);
+    return { amb, plId, plan, conexiones };
+  };
+  const ramas = esDoble(ctx.cfg)
+    ? await Promise.all(['PROD', 'DEV'].map((amb) => rama(amb, cfgAmbiente(ctx.cfg, amb), conPrefijo(ctx, amb))))
+    : [await rama(null, ctx.cfg, ctx.log)];
+  const conAmbiente = (fila, amb) => (amb ? { ...fila, ambiente: amb } : fila);
+  const filas = ramas.flatMap((r) => [...(r.plan.plan ?? []), ...r.conexiones].map((p) => conAmbiente(p, r.amb)));
   const avisos = ramas.flatMap((r) => (r.plan.avisos ?? [])
-    .filter((a) => !a.startsWith('Sin app_workspace_id'))
-    .map((a) => `[${r.amb}] ${a}`));
-  const acceso = await accesoDevAProd(ctx.fabric, ctx.cfg);
-  if (!acceso) {
-    filas.push({ ambiente: 'DEV', objeto: 'identidad del workspace', tipo: 'Identidad', accion: 'conflicto',
-      detalle: 'el workspace de DEV no tiene identidad: crearla en Workspace settings → Workspace identity' });
-  } else {
-    filas.push({ ambiente: 'PROD', objeto: 'identidad del workspace de DEV', tipo: 'Identidad',
-      accion: acceso.rol ? 'usar existente' : 'asignar Viewer',
-      detalle: acceso.rol ? `rol ${acceso.rol}` : 'lee la base de la app de PROD (shortcuts app_* de DEV); con Viewer ve los items de PROD' });
+    .filter((a) => !(esDoble(ctx.cfg) && a.startsWith('Sin app_workspace_id')))
+    .map((a) => (r.amb ? `[${r.amb}] ${a}` : a)));
+  if (esDoble(ctx.cfg)) {
+    const acceso = await accesoDevAProd(ctx.fabric, ctx.cfg);
+    if (!acceso) {
+      filas.push({ ambiente: 'DEV', objeto: 'identidad del workspace', tipo: 'Identidad', accion: 'conflicto',
+        detalle: 'el workspace de DEV no tiene identidad: crearla en Workspace settings → Workspace identity' });
+    } else {
+      filas.push({ ambiente: 'PROD', objeto: 'identidad del workspace de DEV', tipo: 'Identidad',
+        accion: acceso.rol ? 'usar existente' : 'asignar Viewer',
+        detalle: acceso.rol ? `rol ${acceso.rol}` : 'lee la base de la app de PROD (shortcuts app_* de DEV); con Viewer ve los items de PROD' });
+    }
   }
-  filas.push({ ...(await filaApp(ctx, cfgAmbiente(ctx.cfg, 'PROD'))), ambiente: 'PROD' });
+  if (conApp) {
+    const cfgApp = cfgAmbiente(ctx.cfg, 'PROD');
+    const amb = esDoble(ctx.cfg) ? 'PROD' : null;
+    for (const f of [await filaApp(ctx, cfgApp), ...filasPaqueteApp()]) filas.push(conAmbiente(f, amb));
+  }
   const conflictos = filas.some((p) => p.accion === 'conflicto');
-  const version = ramas[0].plan.version;
   return {
-    plId: Object.fromEntries(ramas.map((r) => [r.amb, r.plId])),
-    plan: { estado: conflictos ? 'CONFLICTOS' : 'PLAN', version, plan: filas, avisos },
+    plId: esDoble(ctx.cfg) ? Object.fromEntries(ramas.map((r) => [r.amb, r.plId])) : ramas[0].plId,
+    plan: { estado: conflictos ? 'CONFLICTOS' : 'PLAN', version: ramas[0].plan.version, plan: filas, avisos },
   };
 }
 
@@ -518,6 +602,7 @@ export async function aplicar(ctx, plId, opciones = {}) {
 
 async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
   const { cfg, fabric } = ctx;
+  const pruebas = [];
   const conPrueba = prueba ?? !cfg.app_base_datos_id;
 
   ctx.etapa('Integrador');
@@ -546,17 +631,18 @@ async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
   }
   if (probar_) {
     if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
-    await probar(fabric, cfg, ctx.log);
+    pruebas.push(await probarSinCortar(fabric, cfg, null, ctx));
   } else if (conPrueba && !enlazado) {
     ctx.aviso('Prueba de humo omitida: el integrador todavía no está enlazado con una app.');
   }
   for (const a of r.avisos ?? []) ctx.aviso(a);
-  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null };
+  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null, pruebas };
 }
 
 /** DEV y PROD en una pasada: integradores en paralelo, la app una vez (con los dos logs) y el enlace de los dos. */
 async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
   const { cfg, fabric } = ctx;
+  const pruebas = [];
   const conPrueba = prueba ?? !cfg.app_base_datos_id;
   const ambos = (fn) => Promise.all(['PROD', 'DEV'].map((amb) => fn(amb, cfgAmbiente(cfg, amb), conPrefijo(ctx, amb))));
   const avisosDeploy = [];
@@ -599,11 +685,11 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
   }
   if (probar_) {
     if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
-    await ambos((amb, c, log) => probar(fabric, c, log));
+    pruebas.push(...(await ambos((amb, c) => probarSinCortar(fabric, c, amb, ctx))));
   } else if (conPrueba && !enlazado) {
     ctx.aviso('Prueba de humo omitida: el integrador todavía no está enlazado con una app.');
   }
   ['PROD', 'DEV'].forEach((amb, i) => avisosDeploy.push(...(r[i].avisos ?? []).map((a) => `[${amb}] ${a}`)));
   for (const a of avisosDeploy) ctx.aviso(a);
-  return { version: r[0].version, ambiente: 'DEV y PROD', carpeta: cfg.carpeta, app: app?.url ?? null };
+  return { version: r[0].version, ambiente: 'DEV y PROD', carpeta: cfg.carpeta, app: app?.url ?? null, pruebas };
 }

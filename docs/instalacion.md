@@ -27,7 +27,19 @@ Los prepara un administrador de Azure/Fabric **antes** de correr el instalador, 
 | 8 | Conexiones de los orígenes | Una por origen y ambiente (SQL Server, PostgreSQL, ADLS, Blob, S3). SharePoint no usa conexión: lee los secretos de Key Vault |
 | 9 | Permiso del SP en las conexiones | Permiso **User** en todas las conexiones anteriores (6, 7 y 8). Sin esto, los pipelines fallan al ejecutarse como el SP |
 
-Lo que el plan verifica solo: lakehouses con esquemas, conexiones 6 y 7, rol del SP y de la identidad del workspace, permiso del SP en las conexiones 6 y 7, y el esquema de staging. Las conexiones de los orígenes (8) se verifican al cargar la primera tabla y desde la app (**Ambientes → Verificar**).
+**Lo que el plan verifica antes de aplicar** (si el plan da OK, la instalación no debería fallar por estos motivos):
+
+| Qué | Cómo |
+|---|---|
+| Lakehouses | Que los existentes tengan esquemas habilitados |
+| Esquema de staging | Que no tenga tablas de otro proceso |
+| Conexiones 6 y 7 | Que existan, que el SP tenga permiso User y **que funcionen**: un pipeline mínimo (`pl_int_verificar`, en `00_despliegue`) las usa de verdad, con una notebook de Python vacía y una invocación a un pipeline vacío |
+| Service principal | Que sus secretos sean válidos y tenga rol en el workspace |
+| Identidad del workspace | Que exista y tenga rol (si no, se le asigna Contributor); en DEV y PROD, que la de DEV pueda leer la app de PROD |
+| Capacidad | En F2 y F4 no se crean pools propios (los perfiles usan el Starter Pool) |
+| App | Que el paquete tenga los archivos que Rayfin exige, y si ya existe una app con ese nombre (de una instalación anterior, se adopta) |
+
+Lo que el plan no puede anticipar: que Fabric reserve el nombre de una app borrada hace poco (409), cortes de la capacidad durante la instalación, y las conexiones de los orígenes (8), que se verifican al cargar la primera tabla y desde la app (**Ambientes → Verificar**).
 
 ## 3. Instalación
 
@@ -39,7 +51,7 @@ Solo requiere Node.js 20 o más. Se abre el navegador con el inicio de sesión (
 
 Cada instalación guarda sus respuestas con un nombre (por ejemplo `empresa-prod`) en `~/.integrador-fabric/instalaciones/` (o en `instalaciones/` si se corre desde un clon con `npm run instalar`). Para actualizar se corre el mismo comando y se elige la instalación.
 
-**Consola**, para automatizar: desde un clon, `npm run instalar:consola -- <nombre> [--plan] [--si] [--sin-app] [--prueba] [--reconfigurar]`.
+**Consola**, para automatizar: desde un clon, `npm run instalar:consola -- <nombre> [--plan] [--si] [--sin-app] [--prueba] [--reconfigurar] [--solo-prueba]`. Sale con código 2 si el plan tiene conflictos y 3 si quedó instalado pero la prueba de humo falló.
 
 ### 3.1 Un solo workspace
 
@@ -75,6 +87,8 @@ Una instalación nueva de los dos tarda casi lo mismo que una de un solo workspa
 | Marca | Opcional: nombre, logo, ícono, colores y fuente. Sin marca la app queda neutra |
 
 ## 4. Después de instalar
+
+**Prueba de humo:** al final, el instalador corre el mantenimiento en simulación en cada workspace. Si falla, todo lo demás queda instalado y la pantalla dice "Instalado, pero la prueba de humo falló" con la causa (casi siempre una conexión o un permiso). Después de corregirla, **Repetir la prueba** la corre de nuevo sin reinstalar; también desde el formulario (**Repetir solo la prueba**, eligiendo la instalación) o en consola con `--solo-prueba`. A mano: correr `pl_int_mantenimiento` con `dry_run = 1`.
 
 1. Abrir la app (la URL la muestra el instalador) con un usuario administrador.
 2. **Ambientes:** completar cada ambiente (workspace y Key Vault con los nombres de los secretos del SP) y apretar **Verificar**. Con DEV y PROD, cargar los dos. Qué ambientes hay decide qué muestra la app: sin DEV, la app trabaja sobre PROD.

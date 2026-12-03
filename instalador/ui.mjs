@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Fabric } from './fabric.mjs';
 import {
   GUID, NOMBRE_INSTALACION, POR_DEFECTO, VERSION, aplicar, dirInstalacion, dirInstalaciones, guardarConfig,
-  iniciarSesion, leerConfig, listarInstalaciones, planificar, validarConfig,
+  iniciarSesion, leerConfig, listarInstalaciones, planificar, repetirPrueba, validarConfig,
 } from './nucleo.mjs';
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), 'ui');
@@ -130,7 +130,7 @@ const rutas = {
     .sort((a, b) => a.nombre.localeCompare(b.nombre)),
 
   'POST /api/plan': async (cuerpo) => {
-    if (['plan', 'aplicando'].includes(ejecucion.fase)) throw new Error('Ya hay una ejecucion en curso.');
+    if (['plan', 'aplicando', 'probando'].includes(ejecucion.fase)) throw new Error('Ya hay una ejecucion en curso.');
     const { nombre, cfg, archivos = {} } = cuerpo;
     if (!NOMBRE_INSTALACION.test(nombre ?? '')) throw new Error('Nombre de instalacion invalido.');
     const errores = validarConfig(cfg);
@@ -160,7 +160,27 @@ const rutas = {
     void correr('aplicando', async () => {
       const resumen = await aplicar(ejecucion.ctx, ejecucion.plId, { prueba: cuerpo.prueba ? true : undefined });
       ejecucion.fase = 'listo';
+      ejecucion.resumen = resumen;
       emitir({ tipo: 'fin', resumen, duracionMs: Date.now() - ejecucion.inicio });
+    });
+    return { iniciado: true };
+  },
+
+  'POST /api/prueba': async (cuerpo) => {
+    if (['plan', 'aplicando', 'probando'].includes(ejecucion.fase)) throw new Error('Ya hay una ejecución en curso.');
+    const nombre = cuerpo.nombre ?? ejecucion.nombre;
+    const cfg = NOMBRE_INSTALACION.test(nombre ?? '') ? leerConfig(nombre) : null;
+    if (!cfg) throw new Error('No existe esa instalación.');
+    if (!cfg.app_base_datos_id && !cfg.app_externa?.workspace_id) {
+      throw new Error('La instalación todavía no está enlazada con una app: primero hay que instalarla.');
+    }
+    // Conserva el resumen de la instalacion si la prueba se repite al terminarla.
+    const resumen = ['listo', 'probado'].includes(ejecucion.fase) && ejecucion.nombre === nombre ? ejecucion.resumen : null;
+    Object.assign(ejecucion, { eventos: [], nombre, ctx: contexto(nombre, cfg), inicio: Date.now(), resumen });
+    void correr('probando', async () => {
+      const pruebas = await repetirPrueba(ejecucion.ctx);
+      ejecucion.fase = 'probado';
+      emitir({ tipo: 'prueba', pruebas, resumen });
     });
     return { iniciado: true };
   },

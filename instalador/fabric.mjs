@@ -152,3 +152,20 @@ export function definicionNotebook(rutaPy) {
 export function definicionPipeline(contenido) {
   return { parts: [{ path: 'pipeline-content.json', payload: b64(JSON.stringify(contenido, null, 2)), payloadType: 'InlineBase64' }] };
 }
+
+/** Notebook de Python puro (sin Spark): arranca en segundos y no ocupa una sesion de Spark de la capacidad. */
+export function definicionNotebookPython(codigo) {
+  const nb = {
+    nbformat: 4,
+    nbformat_minor: 5,
+    metadata: {
+      language_info: { name: 'python' },
+      kernel_info: { name: 'jupyter', jupyter_kernel_name: 'python3.11' },
+      kernelspec: { name: 'jupyter', display_name: 'Jupyter' },
+      microsoft: { language: 'python', language_group: 'jupyter_python' },
+      dependencies: {},
+    },
+    cells: [{ cell_type: 'code', source: codigo.split(/(?<=\n)/), execution_count: null, outputs: [], metadata: {} }],
+  };
+  return { format: 'ipynb', parts: [{ path: 'notebook-content.ipynb', payload: b64(JSON.stringify(nb)), payloadType: 'InlineBase64' }] };
+}

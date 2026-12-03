@@ -68,7 +68,7 @@ const pantalla = () => document.getElementById('pantalla');
 function irA(nombre) {
   est.pantalla = nombre;
   const orden = ['sesion', 'formulario', 'plan', 'instalando', 'listo'];
-  const i = orden.indexOf(nombre === 'error' ? (est.resumen ? 'listo' : est.plan ? 'instalando' : 'plan') : nombre);
+  const i = orden.indexOf(nombre === 'error' ? (est.resumen ? 'listo' : est.plan ? 'instalando' : 'plan') : nombre === 'prueba' ? 'listo' : nombre);
   document.querySelectorAll('#pasos li').forEach((li, j) => {
     li.classList.toggle('hecho', j < i);
     li.classList.toggle('actual', j === i);
@@ -82,7 +82,7 @@ function render() {
   p.replaceChildren();
   document.querySelector('.barra')?.remove();
   ({ sesion: pantallaSesion, formulario: pantallaFormulario, plan: pantallaPlan, instalando: pantallaInstalando,
-    listo: pantallaListo, error: pantallaError })[est.pantalla]();
+    listo: pantallaListo, error: pantallaError, prueba: pantallaPrueba })[est.pantalla]();
   pintarUsuario();
 }
 
@@ -394,7 +394,9 @@ function pantallaFormulario() {
   );
 
   const errores = Object.keys(est.errores).length;
-  barra(errores ? `Hay ${errores} ${errores === 1 ? 'dato' : 'datos'} para corregir.` : 'Ver el plan no cambia nada en Fabric salvo subir la notebook de despliegue.',
+  const instalada = !est.nueva && (cfg.app_base_datos_id || cfg.app_externa?.workspace_id);
+  barra(errores ? `Hay ${errores} ${errores === 1 ? 'dato' : 'datos'} para corregir.` : 'Ver el plan no cambia nada en Fabric: sube la notebook de despliegue y prueba las conexiones.',
+    instalada && h('button', { class: 'boton', onclick: repetirLaPrueba, title: 'Corre solo el mantenimiento en simulación, sin reinstalar' }, 'Repetir solo la prueba'),
     h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
 }
 
@@ -590,7 +592,7 @@ function estimacionPlan() {
   const cus = caps.map((c) => Number(/\(F(\d+)\)$/.exec(c)?.[1] ?? 0)).filter(Boolean);
   const cu = cus.length ? Math.min(...cus) : 0;
   const compartida = caps.length === 2 && caps[0] && caps[0] === caps[1];
-  let [min, max] = !cu ? [2, 10] : cu <= 4 ? [3, 5] : cu <= 16 ? [3, 5] : [2, 3];
+  let [min, max] = !cu ? [3, 12] : cu <= 4 ? [4, 7] : cu <= 16 ? [4, 7] : [3, 5];
   if (compartida && cu && cu <= 16) [min, max] = [min * 2, max * 2];
   const motivo = !cu ? 'depende de la capacidad'
     : cu <= 4 ? `capacidad F${cu}: Spark tarda más en arrancar`
@@ -604,7 +606,7 @@ function pantallaPlan() {
     est.planMaxMin = estimado.max;
     pantalla().append(
       h('h1', { class: 'titulo' }, 'Preparando el plan'),
-      h('p', { class: 'bajada' }, `Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. ${estimado.texto}`),
+      h('p', { class: 'bajada' }, `Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. Después se prueban las conexiones con un pipeline mínimo (un par de minutos más). ${estimado.texto}`),
       h('div', { class: 'tarjeta' },
         h('div', { style: 'display:flex;align-items:center;gap:14px;white-space:nowrap' }, h('div', { class: 'girando' }),
           h('b', {}, 'Revisando el workspace…'), h('span', { class: 'tiempo-plan ayuda' }, '')),
@@ -729,11 +731,13 @@ function pantallaInstalando() {
 function pantallaListo() {
   const r = est.resumen;
   const avisos = r.avisos ?? [];
+  const fallidas = (r.pruebas ?? []).filter((p) => !p.ok);
   pantalla().append(
     h('div', { class: 'tarjeta centro' },
-      h('div', { class: 'exito' }, '✓'),
-      h('h1', { class: 'titulo' }, 'Instalación terminada'),
+      fallidas.length ? h('div', { class: 'exito', style: 'background:var(--aviso-fondo);color:var(--aviso-texto)' }, '!') : h('div', { class: 'exito' }, '✓'),
+      h('h1', { class: 'titulo' }, fallidas.length ? 'Instalado, pero la prueba de humo falló' : 'Instalación terminada'),
       h('p', { class: 'bajada', style: 'margin-bottom:0' }, `Integrador v${r.version} en ${destinoTexto()}.`),
+      fallidas.length > 0 && resultadoPruebas(r.pruebas),
       h('dl', { class: 'datos' },
         h('dt', {}, 'Instalación'), h('dd', {}, est.nombre),
         h('dt', {}, 'Carpeta'), h('dd', {}, r.carpeta || 'raíz del workspace'),
@@ -750,8 +754,55 @@ function pantallaListo() {
       avisos.length > 0 && h('div', { class: 'aviso amarillo', style: 'text-align:left' }, h('b', {}, 'Avisos'), h('ul', {}, avisos.map((a) => h('li', {}, a)))),
     ),
   );
-  barra('Para actualizar más adelante, corré el mismo comando y elegí esta instalación.',
+  barra(fallidas.length ? 'Todo lo demás quedó instalado. Corregí la causa y repetí solo la prueba.' : 'Para actualizar más adelante, corré el mismo comando y elegí esta instalación.',
+    fallidas.length > 0 && h('button', { class: 'boton', onclick: repetirLaPrueba }, 'Repetir la prueba'),
     h('button', { class: 'boton', onclick: () => { est.cfg = null; abrirFormulario(); } }, 'Otra instalación'),
+    h('button', { class: 'boton primario', onclick: cerrar }, 'Cerrar el instalador'));
+}
+
+/** Resultado de la prueba de humo por ambiente, con la causa y que revisar si fallo. */
+function resultadoPruebas(pruebas) {
+  return h('div', { class: 'aviso amarillo', style: 'text-align:left;margin-top:18px' },
+    h('b', {}, 'Prueba de humo (mantenimiento en simulación)'),
+    h('ul', {}, (pruebas ?? []).map((p) => h('li', {}, `${p.ambiente ?? ''}: ${p.ok ? 'OK' : `falló — ${p.error}`}`))),
+    (pruebas ?? []).some((p) => !p.ok) && h('p', { style: 'margin:8px 0 0' },
+      'Las cargas reales usan el mismo camino (pipeline → notebook), así que hasta que pase van a fallar igual. '
+      + 'Lo más común: la conexión Notebook o FabricDataPipelines no autentica, o el service principal no tiene permiso User sobre ellas.'));
+}
+
+async function repetirLaPrueba() {
+  try {
+    await api('POST', '/api/prueba', { nombre: est.nombre });
+    est.eventos = [];
+    est.probando = true;
+    est.pruebas = null;
+    irA('prueba');
+  } catch (e) {
+    barra(e.message, h('button', { class: 'boton', onclick: () => irA(est.resumen ? 'listo' : 'formulario') }, 'Volver'));
+  }
+}
+
+function pantallaPrueba() {
+  if (est.probando || !est.pruebas) {
+    pantalla().append(
+      h('h1', { class: 'titulo' }, 'Repitiendo la prueba de humo'),
+      h('p', { class: 'bajada' }, 'Corre pl_int_mantenimiento en simulación en cada workspace de la instalación: no cambia datos.'),
+      h('div', { class: 'tarjeta' },
+        h('div', { style: 'display:flex;align-items:center;gap:14px;white-space:nowrap' }, h('div', { class: 'girando' }), h('b', {}, 'Probando…')),
+        consola()),
+    );
+    barra('Podés dejar esta pestaña abierta.', h('button', { class: 'boton', disabled: true }, 'Probando…'));
+    return;
+  }
+  const ok = (est.pruebas ?? []).every((p) => p.ok);
+  pantalla().append(
+    h('h1', { class: 'titulo' }, ok ? 'La prueba de humo pasó' : 'La prueba de humo sigue fallando'),
+    resultadoPruebas(est.pruebas),
+    h('div', { class: 'tarjeta' }, h('b', {}, 'Detalle'), consola()),
+  );
+  barra(ok ? 'La instalación está lista para cargar tablas.' : 'Corregí la causa y repetí la prueba.',
+    !ok && h('button', { class: 'boton', onclick: repetirLaPrueba }, 'Repetir la prueba'),
+    h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración'),
     h('button', { class: 'boton primario', onclick: cerrar }, 'Cerrar el instalador'));
 }
 
@@ -792,6 +843,16 @@ function alEvento(e) {
     est.resumen = e.resumen;
     est.duracionMs = e.duracionMs;
     irA('listo');
+  } else if (e.tipo === 'prueba') {
+    est.probando = false;
+    est.pruebas = e.pruebas;
+    // Repetida al terminar una instalacion: vuelve al resumen con el resultado nuevo.
+    if (e.resumen) {
+      est.resumen = { ...e.resumen, pruebas: e.pruebas };
+      irA('listo');
+    } else {
+      irA('prueba');
+    }
   } else if (e.tipo === 'error') {
     est.error = e.texto;
     irA('error');
@@ -832,7 +893,9 @@ async function iniciar() {
     // La lista de workspaces solo da nombres a la pantalla y es lenta: no se espera.
     api('GET', '/api/workspaces').then((w) => { est.workspaces = w; render(); }).catch(() => {});
     // Las pantallas de resultado (listo, error) se abren con el evento que las origina, al reenviarse.
-    est.pantalla = ['aplicando', 'listo'].includes(estado.fase) ? 'instalando' : 'plan';
+    est.probando = estado.fase === 'probando';
+    est.pantalla = ['probando', 'probado'].includes(estado.fase) ? 'prueba'
+      : ['aplicando', 'listo'].includes(estado.fase) ? 'instalando' : 'plan';
   }
   const fuente = new EventSource(`/api/eventos?t=${encodeURIComponent(TOKEN)}`);
   fuente.onmessage = (m) => alEvento(JSON.parse(m.data));
