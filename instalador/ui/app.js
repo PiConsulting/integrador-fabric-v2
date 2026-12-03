@@ -95,7 +95,7 @@ function pintarUsuario() {
   const u = document.getElementById('usuario');
   u.hidden = !est.sesion;
   if (!est.sesion) return;
-  const puedeCambiar = ['sesion', 'formulario'].includes(est.pantalla);
+  const puedeCambiar = ['sesion', 'requisitos', 'formulario'].includes(est.pantalla);
   u.replaceChildren(
     h('span', {}, 'Conectado como ', h('b', {}, est.sesion.usuario)),
     puedeCambiar ? h('button', { class: 'enlace-boton', onclick: () => iniciarSesion(true) }, 'Cambiar de cuenta') : '',
