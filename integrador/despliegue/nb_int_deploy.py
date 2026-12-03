@@ -574,9 +574,10 @@ print("Pipelines publicados:", len(ids_pipelines))
 # 6. Log del integrador y shortcuts a la base de la app
 
 # En la misma sesion de Spark: lanzarla como job aparte pide otra sesion, y en capacidades chicas (F2) queda en cola
-# esperando a esta notebook, que a su vez la espera a ella.
+# esperando a esta notebook, que a su vez la espera a ella. useRootDefaultLakehouse: nb_int_setup_control tiene
+# lh_int_control como lakehouse por defecto y esta notebook ninguno (se sube antes de crearlo); usa rutas abfss absolutas.
 try:
-    print(notebookutils.notebook.run("nb_int_setup_control", 1800))
+    print(notebookutils.notebook.run("nb_int_setup_control", 1800, {"useRootDefaultLakehouse": True}))
 except Exception as e:
     raise RuntimeError(f"nb_int_setup_control fallo: {str(e)[:600]}") from None
 if app_workspace_id.strip() and app_base_datos_id.strip():
