@@ -198,23 +198,36 @@ const EXCLUIR = ['node_modules', 'dist', '.temp', '.env.local', 'tsconfig.tsbuil
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
-/** Corre un comando y pasa su salida, linea por linea, a log. */
+/** Corre un comando y pasa su salida, linea por linea, a log. Si falla, el error lleva las ultimas lineas (la causa). */
 function ejecutar(comando, cwd, log, env = {}) {
   return new Promise((ok, mal) => {
     const p = spawn(comando, { cwd, shell: true, env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' } });
     let resto = '';
+    const ultimas = [];
+    const registrar = (l) => {
+      const limpia = l.replace(ANSI, '');
+      if (!limpia.trim()) return;
+      log(limpia, 'detalle');
+      ultimas.push(limpia.trim());
+      if (ultimas.length > 40) ultimas.shift();
+    };
     const linea = (buf) => {
       const partes = (resto + buf.toString()).split(/\r?\n/);
       resto = partes.pop();
-      for (const l of partes) if (l.replace(ANSI, '').trim()) log(l.replace(ANSI, ''), 'detalle');
+      for (const l of partes) registrar(l);
     };
     p.stdout.on('data', linea);
     p.stderr.on('data', linea);
     p.on('error', mal);
     p.on('close', (codigo) => {
-      if (resto.trim()) log(resto.replace(ANSI, ''), 'detalle');
-      if (codigo === 0) ok();
-      else mal(new Error(`Fallo: ${comando} (en ${relative(RAIZ, cwd) || '.'})`));
+      registrar(resto);
+      if (codigo === 0) return ok();
+      // Rayfin explica el motivo a partir de "Deployment failed"; si no, las ultimas lineas.
+      const desde = ultimas.findIndex((l) => /deployment failed|error/i.test(l));
+      const causa = (desde >= 0 ? ultimas.slice(desde) : ultimas.slice(-8)).slice(0, 12).join('\n');
+      const e = new Error(`Falló: ${comando.split(' --')[0]}${causa ? `\n${causa}` : ''}`);
+      e.salida = ultimas.join('\n');
+      mal(e);
     });
   });
 }
@@ -250,6 +263,35 @@ function escribirEnvApp(destino, valores) {
   writeFileSync(ruta, `${lineas.join('\n')}\n`);
 }
 
+/** Clave con que Rayfin registra un workspace en .deployments.json ("WS-SignarData-SBX" -> "ws-signardata-sbx"). */
+const claveRayfin = (nombre) => nombre.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** App del workspace con ese nombre y si el registro local de la instalacion ya la conoce. */
+async function estadoApp(fabric, ws, nombreItem, nombreInstalacion) {
+  const item = (await fabric.lista(`/workspaces/${ws}/items?type=AppBackend`)).find((i) => i.displayName === nombreItem);
+  const ruta = join(dirInstalacion(nombreInstalacion), 'app', 'rayfin', '.deployments.json');
+  const registro = existsSync(ruta) ? JSON.parse(readFileSync(ruta, 'utf8')) : { deployments: {} };
+  const registrada = Object.values(registro.deployments ?? {}).some((d) => d.fabricWorkspaceId === ws && d.fabricItemId === item?.id);
+  return { item, registrada, ruta, registro };
+}
+
+/**
+ * Una app que existe en el workspace pero no en el registro local (instalacion anterior que fallo despues de crearla,
+ * o corrida desde otra carpeta) se adopta: se registra para que rayfin up la actualice en lugar de intentar crearla.
+ */
+async function adoptarApp(fabric, ws, nombreItem, nombreInstalacion, tenant, log) {
+  const { item, registrada, ruta, registro } = await estadoApp(fabric, ws, nombreItem, nombreInstalacion);
+  if (!item || registrada) return;
+  const clave = claveRayfin((await fabric.call('GET', `/workspaces/${ws}`)).displayName);
+  registro.deployments = { ...registro.deployments, [clave]: {
+    fabricItemId: item.id, itemName: nombreItem, fabricWorkspaceId: ws, fabricTenantId: tenant, deployedAt: new Date().toISOString(),
+  } };
+  registro.active = clave;
+  mkdirSync(dirname(ruta), { recursive: true });
+  writeFileSync(ruta, `${JSON.stringify(registro, null, 2)}\n`);
+  log(`La app ${nombreItem} ya existe en el workspace (de una instalación anterior): se actualiza en lugar de crearla.`);
+}
+
 async function desplegarApp(ctx, token, tenant) {
   const { fabric, cfg, log } = ctx;
   const ws = cfg.workspace_id;
@@ -282,6 +324,7 @@ async function desplegarApp(ctx, token, tenant) {
   for (const l of Object.values(logs)) l.endpoint ??= logs[cfg.ambiente].endpoint;
 
   const destino = await prepararCopiaApp(dir, log);
+  await adoptarApp(fabric, ws, app.nombre_item, ctx.nombre, tenant, log);
   const registro = join(destino, 'rayfin', '.deployments.json');
   const urlActual = () => {
     if (!existsSync(registro)) return '';
@@ -303,8 +346,9 @@ async function desplegarApp(ctx, token, tenant) {
       await ejecutar(`npx rayfin up --workspace-id ${ws} --item-name ${app.nombre_item} --yes`, destino, log,
         { RAYFIN_TOKEN: await token(), RAYFIN_TENANT_ID: tenant, RAYFIN_WORKSPACE_ID: ws });
     } catch (e) {
-      throw new Error(`${e.message}. Si el error es 409 Conflict: Fabric todavia reserva el nombre ${app.nombre_item} `
-        + 'de una app borrada hace poco. Esperar o usar otro nombre para la app.');
+      if (!/\b409\b|conflict/i.test(e.salida ?? '')) throw e;
+      throw new Error(`${e.message}\nFabric rechazó el nombre ${app.nombre_item}: si se borró hace poco una app con ese nombre, `
+        + 'Fabric lo reserva un tiempo. Esperar o usar otro nombre para la app.');
     }
   };
   const antes = urlActual();
@@ -407,6 +451,14 @@ async function accesoDevAProd(fabric, cfg) {
  * Sube nb_int_deploy, la corre en modo plan y devuelve { plId, plan } (plan.estado PLAN o CONFLICTOS).
  * En DEV_PROD planifica los dos workspaces en paralelo: plId es { PROD, DEV } y cada fila del plan lleva su ambiente.
  */
+/** Fila del plan para la app: se crea, se actualiza o se adopta la que dejo una instalacion anterior. */
+async function filaApp(ctx, cfg) {
+  const { item, registrada } = await estadoApp(ctx.fabric, cfg.workspace_id, cfg.app.nombre_item, ctx.nombre);
+  if (!item) return { objeto: cfg.app.nombre_item, tipo: 'App', accion: 'crear', detalle: 'se despliega con Rayfin' };
+  return { objeto: cfg.app.nombre_item, tipo: 'App', accion: 'actualizar',
+    detalle: registrada ? 'ya instalada por esta instalación' : 'ya existe (de una instalación anterior): se adopta y se actualiza' };
+}
+
 export async function planificar(ctx) {
   ctx.fabric ??= new Fabric(ctx.sesion.token);
   // El zip no se guarda en la configuracion: cada version del instalador usa su release.
@@ -415,8 +467,9 @@ export async function planificar(ctx) {
   if (!esDoble(ctx.cfg)) {
     ctx.log('Subiendo nb_int_deploy al workspace...');
     const plId = await prepararDespliegue(ctx.fabric, ctx.cfg);
-    ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
+    ctx.log('Corriendo el plan en Fabric (arranca una sesión de Spark)...');
     const plan = await correrDeploy(ctx.fabric, ctx.cfg, plId, 'plan', { paquete: ctx.paquete });
+    if (ctx.cfg.app?.instalar === 's') plan.plan = [...(plan.plan ?? []), await filaApp(ctx, ctx.cfg)];
     return { plId, plan };
   }
   const ramas = await Promise.all(['PROD', 'DEV'].map(async (amb) => {
@@ -424,7 +477,7 @@ export async function planificar(ctx) {
     const c = cfgAmbiente(ctx.cfg, amb);
     log('Subiendo nb_int_deploy al workspace...');
     const plId = await prepararDespliegue(ctx.fabric, c);
-    log('Corriendo el plan en Fabric (arranca una sesión de Spark, 2 a 3 minutos)...');
+    log('Corriendo el plan en Fabric (arranca una sesión de Spark)...');
     return { amb, plId, plan: await correrDeploy(ctx.fabric, c, plId, 'plan', { paquete: ctx.paquete }) };
   }));
   const filas = ramas.flatMap((r) => (r.plan.plan ?? []).map((p) => ({ ...p, ambiente: r.amb })));
@@ -440,6 +493,7 @@ export async function planificar(ctx) {
       accion: acceso.rol ? 'usar existente' : 'asignar Viewer',
       detalle: acceso.rol ? `rol ${acceso.rol}` : 'lee la base de la app de PROD (shortcuts app_* de DEV); con Viewer ve los items de PROD' });
   }
+  filas.push({ ...(await filaApp(ctx, cfgAmbiente(ctx.cfg, 'PROD'))), ambiente: 'PROD' });
   const conflictos = filas.some((p) => p.accion === 'conflicto');
   const version = ramas[0].plan.version;
   return {

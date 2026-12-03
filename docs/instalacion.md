@@ -115,7 +115,9 @@ En consola, desde un clon: `--sin-app` (solo el integrador), `--prueba` (corre e
 
 | Síntoma | Causa y solución |
 |---|---|
-| La app falla con *409 Conflict* | Fabric reserva un tiempo el nombre de una app borrada. Esperar o cambiar `app.nombre_item` |
+| La app falla con *409 Conflict* | Fabric reserva un tiempo el nombre de una app borrada. Esperar o cambiar el nombre de la app |
+| Ya existe una app con ese nombre, de una instalación anterior que falló | El instalador la adopta y la actualiza (el plan lo indica); no hace falta borrarla |
+| El plan tarda más de lo estimado | La capacidad está ocupada (en F2 y F4, sobre todo con DEV y PROD en la misma capacidad, un plan espera al otro). Sigue en curso |
 | `lh_int_control todavia no tiene SQL endpoint` | El endpoint se crea unos minutos después del lakehouse. Volver a correr |
 | Las notebooks fallan con 403 al escribir | La identidad del workspace no tiene rol. El plan le asigna Contributor; si no pudo (requiere Admin), asignarlo a mano |
 | El pipeline falla al invocar subpipelines o notebooks | El SP no tiene permiso User en las conexiones 6 o 7 |

@@ -116,7 +116,7 @@ details.extra[open] summary { margin-bottom: 14px; }
 /* Avisos */
 .aviso { border: 1px solid; border-radius: var(--radio); padding: 10px 14px; margin: 0 0 14px; font-size: 0.88rem; }
 .aviso.ok { background: var(--ok-fondo); color: var(--ok-texto); border-color: var(--ok-borde); }
-.aviso.error { background: var(--error-fondo); color: var(--error-texto); border-color: var(--error-borde); }
+.aviso.error { background: var(--error-fondo); color: var(--error-texto); border-color: var(--error-borde); white-space: pre-line; overflow-wrap: anywhere; }
 .aviso.amarillo { background: var(--aviso-fondo); color: var(--aviso-texto); border-color: var(--aviso-borde); }
 .aviso ul { margin: 6px 0 0; padding-left: 18px; }
 

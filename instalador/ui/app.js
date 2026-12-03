@@ -579,14 +579,37 @@ function agregarLinea(el, e) {
 const CLASE_ACCION = (a) => (a === 'conflicto' ? 'conflicto' : a.startsWith('crear') ? 'crear' : a === 'actualizar' ? 'actualizar'
   : a.startsWith('usar existente') ? 'existente' : 'otro');
 
+/**
+ * Tiempo esperable del plan segun la capacidad (medido: F32 unos 2 a 3 min; F2 con DEV y PROD en la misma capacidad,
+ * unos 8). Las sesiones de Spark arrancan mas lento en capacidades chicas y, si los dos planes comparten capacidad,
+ * uno espera al otro.
+ */
+function estimacionPlan() {
+  const ids = [est.cfg?.workspace_id, est.cfg?.ambiente === 'DEV_PROD' ? est.cfg.workspace_id_dev : null].filter(Boolean);
+  const caps = ids.map((id) => est.workspaces?.find((w) => w.id === id)?.capacidad ?? '');
+  const cus = caps.map((c) => Number(/\(F(\d+)\)$/.exec(c)?.[1] ?? 0)).filter(Boolean);
+  const cu = cus.length ? Math.min(...cus) : 0;
+  const compartida = caps.length === 2 && caps[0] && caps[0] === caps[1];
+  let [min, max] = !cu ? [2, 10] : cu <= 4 ? [3, 5] : cu <= 16 ? [3, 5] : [2, 3];
+  if (compartida && cu && cu <= 16) [min, max] = [min * 2, max * 2];
+  const motivo = !cu ? 'depende de la capacidad'
+    : cu <= 4 ? `capacidad F${cu}: Spark tarda más en arrancar`
+      : `capacidad F${cu}`;
+  return { max, texto: `Tarda unos ${min} a ${max} minutos (${motivo}${compartida && cu <= 16 ? '; los dos planes comparten la capacidad y uno espera al otro' : ''}).` };
+}
+
 function pantallaPlan() {
   if (!est.plan) {
+    const estimado = estimacionPlan();
+    est.planMaxMin = estimado.max;
     pantalla().append(
       h('h1', { class: 'titulo' }, 'Preparando el plan'),
-      h('p', { class: 'bajada' }, 'Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. Tarda 2 a 3 minutos porque arranca una sesión de Spark.'),
+      h('p', { class: 'bajada' }, `Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. ${estimado.texto}`),
       h('div', { class: 'tarjeta' },
         h('div', { style: 'display:flex;align-items:center;gap:14px;white-space:nowrap' }, h('div', { class: 'girando' }),
           h('b', {}, 'Revisando el workspace…'), h('span', { class: 'tiempo-plan ayuda' }, '')),
+        h('div', { class: 'aviso amarillo demora-plan', hidden: true, style: 'margin:12px 0 0' },
+          'Tarda más de lo estimado. Suele ser la capacidad ocupada (otras cargas o sesiones de Spark): el plan sigue en curso y no hace falta hacer nada.'),
         consola()),
     );
     barra('Podés dejar esta pestaña abierta; el plan sigue corriendo.', h('button', { class: 'boton', disabled: true }, 'Volver'));
@@ -694,7 +717,7 @@ function listaEtapas() {
 function pantallaInstalando() {
   pantalla().append(
     h('h1', { class: 'titulo' }, 'Instalando'),
-    h('p', { class: 'bajada' }, 'Una instalación nueva tarda unos 20 minutos; una actualización, unos 10. No cierres esta ventana ni la terminal.'),
+    h('p', { class: 'bajada' }, 'En una capacidad F32 una instalación nueva tarda unos 20 minutos y una actualización unos 10; en capacidades chicas (F2, F4) bastante más, porque cada paso que usa Spark espera su turno. No cierres esta ventana ni la terminal.'),
     h('div', { class: 'tarjeta' }, listaEtapas()),
     h('div', { class: 'tarjeta' }, h('details', { open: true }, h('summary', { style: 'cursor:pointer;font-weight:700' }, 'Detalle'), consola())),
   );
@@ -785,6 +808,8 @@ setInterval(() => {
   } else if (est.pantalla === 'plan' && !est.plan) {
     const t = document.querySelector('.tiempo-plan');
     if (t) t.textContent = duracion(Date.now() - inicioPlan());
+    const demora = document.querySelector('.demora-plan');
+    if (demora) demora.hidden = Date.now() - inicioPlan() < (est.planMaxMin ?? 10) * 60_000;
   }
 }, 1000);
 
