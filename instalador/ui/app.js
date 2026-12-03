@@ -67,7 +67,7 @@ const pantalla = () => document.getElementById('pantalla');
 
 function irA(nombre) {
   est.pantalla = nombre;
-  const orden = ['sesion', 'formulario', 'plan', 'instalando', 'listo'];
+  const orden = ['sesion', 'requisitos', 'formulario', 'plan', 'instalando', 'listo'];
   const i = orden.indexOf(nombre === 'error' ? (est.resumen ? 'listo' : est.plan ? 'instalando' : 'plan') : nombre === 'prueba' ? 'listo' : nombre);
   document.querySelectorAll('#pasos li').forEach((li, j) => {
     li.classList.toggle('hecho', j < i);
@@ -81,7 +81,7 @@ function render() {
   const p = pantalla();
   p.replaceChildren();
   document.querySelector('.barra')?.remove();
-  ({ sesion: pantallaSesion, formulario: pantallaFormulario, plan: pantallaPlan, instalando: pantallaInstalando,
+  ({ sesion: pantallaSesion, requisitos: pantallaRequisitos, formulario: pantallaFormulario, plan: pantallaPlan, instalando: pantallaInstalando,
     listo: pantallaListo, error: pantallaError, prueba: pantallaPrueba })[est.pantalla]();
   pintarUsuario();
 }
@@ -137,11 +137,110 @@ async function iniciarSesion(otraCuenta) {
     // El administrador propuesto es quien instala: si se cambia de cuenta, se cambia tambien (si no se edito).
     const nuevo = est.sesion.usuario?.toLowerCase() ?? '';
     if (est.cfg?.app && est.cfg.app.admins?.toLowerCase() === anterior) est.cfg.app.admins = nuevo.includes('@') ? nuevo : '';
-    await abrirFormulario();
+    await (requisitosCompletos() ? abrirFormulario() : irA('requisitos'));
   } catch (e) {
     errorSesion = e.message;
     render();
   }
+}
+
+// ---------------------------------------------------------------- 1b. Requisitos
+
+const RUNBOOK = 'https://github.com/PiConsulting/integrador-fabric-v2/blob/main/docs/instalacion.md';
+
+/**
+ * Lo que un administrador prepara antes de instalar (el instalador no lo hace: requiere permisos que no debe tener).
+ * El plan verifica casi todo, pero conviene tenerlo resuelto antes para no ir y volver.
+ */
+const REQUISITOS = [
+  {
+    id: 'capacidad', titulo: 'Workspaces en una capacidad Fabric (F)',
+    porque: 'El integrador corre en Spark y la app es una Fabric App: los dos necesitan capacidad. Con DEV y PROD, un workspace para cada uno.',
+    como: 'Workspace settings → License info → asignar una capacidad F. F2 y F4 sirven para probar (no admiten pools propios y las cargas esperan su turno); para volumen, F32 o más.',
+  },
+  {
+    id: 'admin', titulo: 'Tu usuario es Admin de los workspaces',
+    porque: 'El instalador crea items y carpetas, asigna roles (a la identidad del workspace) y programa el mantenimiento.',
+    como: 'Workspace → Manage access → tu usuario como Admin.',
+  },
+  {
+    id: 'sp', titulo: 'Un service principal para el integrador',
+    porque: 'Los pipelines y sus programaciones corren con esta identidad: las cargas no dependen de una persona (que se va, cambia la clave o pierde permisos).',
+    como: 'Entra ID → App registrations → nueva aplicación con un client secret. Anotá cuándo vence el secreto.',
+  },
+  {
+    id: 'kv', titulo: 'Los secretos del service principal en un Key Vault',
+    porque: 'El instalador y la app guardan solo el Key Vault y los nombres de los secretos, nunca los valores. Tu usuario tiene que poder leerlos para instalar.',
+    como: 'Key Vault → Secrets: client id y client secret (y el tenant, opcional). Tu usuario con rol Key Vault Secrets User (o política Get).',
+  },
+  {
+    id: 'sp_rol', titulo: 'El service principal es Contributor de los workspaces',
+    porque: 'Publica y ejecuta los pipelines; sin rol en el workspace no puede.',
+    como: 'Workspace → Manage access → el service principal como Contributor (o más).',
+  },
+  {
+    id: 'tenant', titulo: 'El service principal puede usar la API de Fabric',
+    porque: 'Opción del tenant: si el service principal no está habilitado, ninguna llamada suya a Fabric funciona.',
+    como: 'Admin portal → Tenant settings → Developer settings → "Service principals can call Fabric public APIs": habilitada para toda la organización o para un grupo que incluya al service principal.',
+  },
+  {
+    id: 'con_pl', titulo: 'Conexión FabricDataPipelines',
+    porque: 'El orquestador la usa para invocar los subpipelines (extracción y procesamiento de cada tabla).',
+    como: 'Settings → Manage connections and gateways → nueva conexión de tipo Fabric Data Pipelines. Autenticación: identidad del workspace o el service principal. Si la identidad del workspace no funciona en el tenant (pasó en Pi), usar el service principal.',
+  },
+  {
+    id: 'con_nb', titulo: 'Conexión Notebook (opcional)', opcional: true,
+    porque: 'Las notebooks corren con la identidad de esta conexión. Sin ella, corren como el service principal (también funciona).',
+    como: 'Nueva conexión de tipo Notebook, con identidad del workspace o el service principal, y "Allow Code-First Artifacts" habilitado.',
+  },
+  {
+    id: 'con_user', titulo: 'El service principal tiene permiso User en las conexiones',
+    porque: 'Los pipelines corren como el service principal: si no puede usar una conexión, Fabric la ve como inexistente.',
+    como: 'En cada conexión → Manage users → agregar el service principal con permiso User.',
+  },
+  {
+    id: 'wi', titulo: 'Identidad del workspace (si alguna conexión la usa)', opcional: true,
+    porque: 'Es la identidad con que se autentican las conexiones configuradas con "Workspace identity". El instalador le asigna rol Contributor.',
+    como: 'Workspace settings → Workspace identity → + Workspace identity, en cada workspace.',
+  },
+];
+
+const CLAVE_REQUISITOS = 'requisitos-integrador';
+const tildados = () => new Set(JSON.parse(localStorage.getItem(CLAVE_REQUISITOS) ?? '[]'));
+const requisitosCompletos = () => REQUISITOS.every((r) => r.opcional || tildados().has(r.id));
+
+function pantallaRequisitos() {
+  const marcados = tildados();
+  const faltan = () => REQUISITOS.filter((r) => !r.opcional && !marcados.has(r.id)).length;
+  const actualizarBarra = () => {
+    const n = faltan();
+    const m = document.querySelector('.barra .mensaje');
+    if (m) m.textContent = n ? `Faltan ${n} ${n === 1 ? 'requisito obligatorio' : 'requisitos obligatorios'}.` : 'Todo listo: el plan verifica igual cada punto antes de instalar.';
+    const b = document.querySelector('.barra .boton.primario');
+    if (b) b.disabled = n > 0;
+  };
+  pantalla().append(
+    h('h1', { class: 'titulo' }, 'Antes de empezar'),
+    h('p', { class: 'bajada' }, 'Esto lo prepara un administrador antes de instalar: requiere permisos que el instalador no debe tener. ',
+      'El plan verifica casi todo, pero tenerlo listo evita ir y volver. ',
+      h('a', { href: RUNBOOK, target: '_blank', rel: 'noopener' }, 'Guía completa')),
+    h('div', { class: 'tarjeta requisitos' },
+      REQUISITOS.map((r) => h('label', { class: 'requisito' },
+        h('input', {
+          type: 'checkbox', checked: marcados.has(r.id),
+          onchange: (e) => {
+            if (e.target.checked) marcados.add(r.id); else marcados.delete(r.id);
+            localStorage.setItem(CLAVE_REQUISITOS, JSON.stringify([...marcados]));
+            actualizarBarra();
+          },
+        }),
+        h('div', {},
+          h('div', { class: 'req-titulo' }, r.titulo, r.opcional && h('span', { class: 'etiqueta existente', style: 'margin-left:8px' }, 'opcional')),
+          h('div', { class: 'req-texto' }, h('b', {}, 'Por qué: '), r.porque),
+          h('div', { class: 'req-texto' }, h('b', {}, 'Cómo: '), r.como))))),
+  );
+  barra('', h('button', { class: 'boton primario', onclick: () => abrirFormulario() }, 'Continuar'));
+  actualizarBarra();
 }
 
 // ---------------------------------------------------------------- 2. Configuracion
@@ -278,7 +377,8 @@ function pantallaFormulario() {
 
   pantalla().append(
     h('h1', { class: 'titulo' }, 'Configuración de la instalación'),
-    h('p', { class: 'bajada' }, 'Completá los datos y revisá el plan antes de instalar. No se aplica nada hasta que lo confirmes.'),
+    h('p', { class: 'bajada' }, 'Completá los datos y revisá el plan antes de instalar. No se aplica nada hasta que lo confirmes. ',
+      h('button', { class: 'enlace-boton', onclick: () => irA('requisitos') }, 'Ver los requisitos')),
 
     h('section', { class: 'tarjeta' },
       h('h2', {}, 'Instalación'),
@@ -336,7 +436,7 @@ function pantallaFormulario() {
 
     h('section', { class: 'tarjeta' },
       h('h2', {}, 'Conexiones'),
-      h('p', { class: 'sub' }, 'Las crea un administrador, con la identidad del workspace. El service principal necesita permiso User en las dos.'),
+      h('p', { class: 'sub' }, 'Las crea un administrador, con identidad del workspace o con el service principal. El service principal necesita permiso User en las dos.'),
       h('div', { class: 'grilla' },
         selector(doble ? 'Conexión FabricDataPipelines (producción)' : 'Conexión FabricDataPipelines', 'conexion_pipelines', opcionesConexion('FabricDataPipelines'), {
           vacio: 'Elegí la conexión…', ayuda: 'La usa el orquestador para invocar los subpipelines.' }),
@@ -900,7 +1000,7 @@ async function iniciar() {
   const fuente = new EventSource(`/api/eventos?t=${encodeURIComponent(TOKEN)}`);
   fuente.onmessage = (m) => alEvento(JSON.parse(m.data));
   if (est.pantalla !== 'sesion') return irA(est.pantalla);
-  if (est.sesion) abrirFormulario();
+  if (est.sesion) requisitosCompletos() ? abrirFormulario() : irA('requisitos');
   else iniciarSesion(false);
 }
 

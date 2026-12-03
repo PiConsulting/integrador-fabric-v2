@@ -178,6 +178,15 @@ details.extra[open] summary { margin-bottom: 14px; }
 }
 .sub { overflow-wrap: anywhere; }
 
+/* Requisitos */
+.requisitos { padding: 6px 24px; }
+.requisito { display: flex; gap: 14px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid #f0f0ec; cursor: pointer; }
+.requisito:last-child { border-bottom: 0; }
+.requisito input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--tinta); flex: none; }
+.req-titulo { font-weight: 700; margin-bottom: 4px; }
+.req-texto { font-size: 0.86rem; color: var(--apagado); margin-top: 2px; }
+.req-texto b { color: var(--texto); font-weight: 600; }
+
 /* Vista previa de la marca: reproduce la cabecera de la app (Layout.tsx) con las mismas mezclas de color que main.css. */
 .vp-marco { margin: 4px 0 18px; }
 .vp-titulo { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--apagado); margin-bottom: 8px; }

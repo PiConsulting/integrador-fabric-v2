@@ -13,17 +13,17 @@ Un workspace es un ambiente: el ambiente (`DEV` o `PROD`) queda en `vl_int_confi
 
 ## 2. Requisitos previos
 
-Los prepara un administrador de Azure/Fabric **antes** de correr el instalador, porque requieren permisos que el instalador no debe tener.
+Los prepara un administrador de Azure/Fabric **antes** de correr el instalador, porque requieren permisos que el instalador no debe tener. El instalador muestra esta misma lista, con el porqué de cada punto, en el paso **Requisitos**.
 
 | # | Requisito | Detalle |
 |---|---|---|
 | 1 | Capacidad Fabric | Los workspaces asignados a una capacidad F. En F2 y F4 Fabric solo admite pools de 1 nodo: el integrador no crea pools propios y los tres perfiles de cómputo usan el Starter Pool, con poca concurrencia (las cargas en paralelo esperan su turno). Sirve para probar; para volumen, F32 o más |
 | 2 | Usuario que instala | Rol **Admin** en cada workspace y Node.js 20 o más. Inicia sesión con `az login` o, si no hay sesión, en el navegador |
-| 3 | Service principal (SP) | Una aplicación de Entra ID que publica y ejecuta los pipelines. Rol **Contributor** en cada workspace. Si el tenant restringe las APIs de Fabric a un grupo de seguridad, el SP tiene que estar en ese grupo |
-| 4 | Secretos del SP en Key Vault | Client id, client secret y, opcionalmente, tenant. El usuario que instala y la identidad del workspace necesitan leerlos (rol *Key Vault Secrets User* o política de acceso *Get*) |
-| 5 | Identidad del workspace | *Workspace settings → Workspace identity → +*. El instalador le asigna Contributor si no tiene rol |
-| 6 | Conexión `FabricDataPipelines` | Autenticación con la identidad del workspace. La usa el orquestador para invocar subpipelines |
-| 7 | Conexión `Notebook` | Autenticación con la identidad del workspace. Las notebooks corren con esa identidad (opcional, pero recomendada) |
+| 3 | Service principal (SP) | Una aplicación de Entra ID que publica y ejecuta los pipelines: las cargas no dependen de una persona. Rol **Contributor** en cada workspace. En el tenant, *Developer settings → "Service principals can call Fabric public APIs"* tiene que incluirlo (toda la organización o un grupo donde esté) |
+| 4 | Secretos del SP en Key Vault | Client id, client secret y, opcionalmente, tenant. El usuario que instala necesita leerlos (rol *Key Vault Secrets User* o política de acceso *Get*); también la identidad que corre las notebooks si hay orígenes SharePoint |
+| 5 | Identidad del workspace | *Workspace settings → Workspace identity → +*. Solo si alguna conexión la usa; el instalador le asigna Contributor si no tiene rol |
+| 6 | Conexión `FabricDataPipelines` | La usa el orquestador para invocar subpipelines. Autenticación con la identidad del workspace o con el SP. Si la identidad del workspace da 401 "caller is not authenticated" en el tenant (pasó en el tenant de Pi, sin causa identificada), usar el SP |
+| 7 | Conexión `Notebook` | Las notebooks corren con su identidad (opcional: sin ella corren como el SP). Identidad del workspace o SP, con *Allow Code-First Artifacts* habilitado |
 | 8 | Conexiones de los orígenes | Una por origen y ambiente (SQL Server, PostgreSQL, ADLS, Blob, S3). SharePoint no usa conexión: lee los secretos de Key Vault |
 | 9 | Permiso del SP en las conexiones | Permiso **User** en todas las conexiones anteriores (6, 7 y 8). Sin esto, los pipelines fallan al ejecutarse como el SP |
 
