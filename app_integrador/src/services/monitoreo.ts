@@ -3,12 +3,12 @@ import type { Ambiente } from '../../rayfin/data/dominios';
 import { getRayfinClient } from './rayfinClient';
 
 /**
- * Tablas del log de cada ambiente (rayfin.yml). Con un solo workspace los dos conectores apuntan al mismo endpoint.
- * Rayfin exige nombres de entidad únicos entre conectores: las de PROD llevan el sufijo Prod, con las mismas columnas.
+ * Tablas del log de cada ambiente (rayfin.yml). Rayfin exige nombres de entidad únicos entre conectores: las de PROD
+ * llevan el sufijo Prod, con las mismas columnas.
  */
-const log = (ambiente: Ambiente) => {
+const tablasDe = (conector: 'logdev' | 'logprod') => {
   const c = getRayfinClient().connectors;
-  if (ambiente !== 'PROD') return c.logdev;
+  if (conector === 'logdev') return c.logdev;
   type Dev = typeof c.logdev;
   return {
     TIntLogEventos: c.logprod.TIntLogEventosProd as unknown as Dev['TIntLogEventos'],
@@ -16,6 +16,28 @@ const log = (ambiente: Ambiente) => {
     TIntPerfilSugerido: c.logprod.TIntPerfilSugeridoProd as unknown as Dev['TIntPerfilSugerido'],
   };
 };
+type TablasLog = ReturnType<typeof tablasDe>;
+
+/**
+ * Con un solo workspace los dos conectores apuntan al mismo SQL endpoint, y Fabric publica en la API GraphQL las tablas
+ * de uno solo (el último que se aplicó). Si faltan las del ambiente pedido se usan las del otro: es la misma tabla y
+ * las consultas del log filtran por la columna ambiente. Se recuerda para no repetir el intento.
+ */
+const sustituto: Partial<Record<Ambiente, 'logdev' | 'logprod'>> = {};
+const NO_EXISTE = /does not exist on the type `Query`/i;
+
+export async function conLog<T>(ambiente: Ambiente, consulta: (t: TablasLog) => Promise<T>): Promise<T> {
+  const propio = ambiente === 'PROD' ? 'logprod' : 'logdev';
+  const conector = sustituto[ambiente] ?? propio;
+  try {
+    return await consulta(tablasDe(conector));
+  } catch (err) {
+    if (conector !== propio || !NO_EXISTE.test(err instanceof Error ? err.message : String(err))) throw err;
+    const otro = propio === 'logdev' ? 'logprod' : 'logdev';
+    sustituto[ambiente] = otro;
+    return consulta(tablasDe(otro));
+  }
+}
 
 /** Evento de `t_int_log_eventos` (contrato, sección 3). */
 export interface EventoLog {
@@ -75,12 +97,12 @@ function aEvento(f: Record<string, unknown>): EventoLog {
 export async function eventosDeTabla(idTabla: string, ambientes: Ambiente[], limite = 300): Promise<EventoLog[]> {
   const porAmbiente = await Promise.all(
     ambientes.map((ambiente) =>
-      log(ambiente)
+      conLog(ambiente, (t) => t
         .TIntLogEventos.select([...CAMPOS])
         .where({ idTabla: { eq: idTabla }, ambiente: { eq: ambiente } })
         .orderBy({ registradoEn: 'desc' })
         .first(limite)
-        .execute(),
+        .execute()),
     ),
   );
   return porAmbiente
@@ -92,12 +114,12 @@ export async function eventosDeTabla(idTabla: string, ambientes: Ambiente[], lim
 
 /** Eventos recientes de todo el integrador en un ambiente, para el tablero. */
 export async function eventosRecientes(ambiente: Ambiente, desde: Date, limite = 5000): Promise<EventoLog[]> {
-  const filas = await log(ambiente)
+  const filas = await conLog(ambiente, (t) => t
     .TIntLogEventos.select([...CAMPOS])
     .where({ registradoEn: { gte: desde }, ambiente: { eq: ambiente } })
     .orderBy({ registradoEn: 'desc' })
     .first(limite)
-    .execute();
+    .execute());
   return filas.map((f) => aEvento(f as Record<string, unknown>));
 }
 
@@ -266,12 +288,12 @@ const CAMPOS_METRICA = [
 const num = (v: unknown): number | undefined => (v === null || v === undefined ? undefined : Number(v));
 
 export async function metricasDeTabla(ambiente: Ambiente, idTabla: string, limite = 20): Promise<MetricaSpark[]> {
-  const filas = await log(ambiente)
+  const filas = await conLog(ambiente, (t) => t
     .TIntMetricasSpark.select([...CAMPOS_METRICA])
     .where({ idTabla: { eq: idTabla } })
     .orderBy({ fecha: 'desc' })
     .first(limite)
-    .execute();
+    .execute());
   return filas.map((f) => {
     const r = f as Record<string, unknown>;
     return {
@@ -302,12 +324,12 @@ export interface PerfilSugerido {
 }
 
 export async function perfilesSugeridos(ambiente: Ambiente): Promise<Map<string, PerfilSugerido>> {
-  const filas = await log(ambiente)
+  const filas = await conLog(ambiente, (t) => t
     .TIntPerfilSugerido.select([
       'idTabla', 'perfilActual', 'perfilSugerido', 'accion', 'motivo', 'corridasEvaluadas',
       'memPicoPctMax', 'spillDiscoMbTotal', 'actualizadoEn',
     ])
-    .execute();
+    .execute());
   return new Map(
     filas.map((f) => {
       const r = f as Record<string, unknown>;

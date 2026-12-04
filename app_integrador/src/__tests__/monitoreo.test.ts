@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/services/rayfinClient', () => ({ getRayfinClient: vi.fn() }));
 
-import { agruparCorridas, agruparEjecuciones, fechaLogAr, textoDisparo, type Corrida, type EventoLog } from '@/services/monitoreo';
+import { getRayfinClient } from '@/services/rayfinClient';
+import { agruparCorridas, agruparEjecuciones, conLog, fechaLogAr, textoDisparo, type Corrida, type EventoLog } from '@/services/monitoreo';
 
 const ev = (p: Partial<EventoLog>): EventoLog => ({
   idEvento: crypto.randomUUID(),
@@ -116,5 +117,31 @@ describe('textoDisparo', () => {
     expect(textoDisparo('SCHEDULED')).toBe('Programado');
     expect(textoDisparo('MANUAL')).toBe('Manual');
     expect(textoDisparo(undefined)).toBe('—');
+  });
+});
+
+describe('conLog', () => {
+  // Con un solo workspace Fabric publica las tablas de uno solo de los dos conectores.
+  const conConectores = (dev: () => unknown, prod: () => unknown) =>
+    vi.mocked(getRayfinClient).mockReturnValue({
+      connectors: {
+        logdev: { TIntLogEventos: { nombre: dev } },
+        logprod: { TIntLogEventosProd: { nombre: prod } },
+      },
+    } as never);
+  const consulta = (t: unknown) =>
+    Promise.resolve((t as { TIntLogEventos: { nombre: () => unknown } }).TIntLogEventos.nombre());
+
+  it('si faltan las tablas de DEV usa las del otro conector, y lo recuerda', async () => {
+    const dev = vi.fn(() => { throw new Error('GraphQL errors: The field `tIntLogEventos` does not exist on the type `Query`.'); });
+    conConectores(dev, () => 'prod');
+    expect(await conLog('DEV', consulta)).toBe('prod');
+    expect(await conLog('DEV', consulta)).toBe('prod');
+    expect(dev).toHaveBeenCalledTimes(1);
+  });
+
+  it('otros errores no cambian de conector', async () => {
+    conConectores(() => 'dev', () => { throw new Error('Unauthorized'); });
+    await expect(conLog('PROD', consulta)).rejects.toThrow('Unauthorized');
   });
 });
