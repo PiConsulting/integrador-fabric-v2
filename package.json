@@ -1,6 +1,6 @@
 {
   "name": "integrador-fabric",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "private": true,
   "type": "module",
   "description": "Integrador de ingesta para Microsoft Fabric: instalador del integrador y de su app.",
@@ -21,6 +21,7 @@
     "instalar:consola": "node instalador/instalar.mjs"
   },
   "dependencies": {
-    "@azure/identity": "^4.10.0"
+    "@azure/identity": "^4.10.0",
+    "tedious": "^19.2.2"
   }
 }

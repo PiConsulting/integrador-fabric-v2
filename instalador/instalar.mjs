@@ -143,7 +143,9 @@ async function main() {
   console.log(`  Integrador v${r.version} instalado (${r.ambiente}${r.carpeta ? `, carpeta ${r.carpeta}` : ''}).`);
   if (r.app) {
     console.log(`  App: ${r.app}`);
-    console.log(`  Pendiente en la app: pantalla Ambientes -> ${r.ambiente} -> Configurar (workspace y service principal).`);
+    console.log(r.ambientes?.length
+      ? `  Ambientes cargados en la app: ${r.ambientes.join(', ')} (en la app, Ambientes -> Verificar).`
+      : `  Pendiente en la app: pantalla Ambientes -> ${r.ambiente} -> Configurar (workspace y service principal).`);
   }
   mostrarPruebas(r.pruebas);
 }

@@ -91,7 +91,7 @@ Una instalación nueva de los dos tarda casi lo mismo que una de un solo workspa
 **Prueba de humo:** al final, el instalador corre el mantenimiento en simulación en cada workspace. Si falla, todo lo demás queda instalado y la pantalla dice "Instalado, pero la prueba de humo falló" con la causa (casi siempre una conexión o un permiso). Después de corregirla, **Repetir la prueba** la corre de nuevo sin reinstalar; también desde el formulario (**Repetir solo la prueba**, eligiendo la instalación) o en consola con `--solo-prueba`. A mano: correr `pl_int_mantenimiento` con `dry_run = 1`.
 
 1. Abrir la app (la URL la muestra el instalador) con un usuario administrador.
-2. **Ambientes:** completar cada ambiente (workspace y Key Vault con los nombres de los secretos del SP) y apretar **Verificar**. Con DEV y PROD, cargar los dos. Qué ambientes hay decide qué muestra la app: sin DEV, la app trabaja sobre PROD.
+2. **Ambientes:** el instalador ya los carga en la app (workspace y Key Vault con los nombres de los secretos del SP; con DEV y PROD, los dos). Apretar **Verificar** en cada uno para probar el SP. Si no pudo cargarlos, lo avisa y se completan a mano. Qué ambientes hay decide qué muestra la app: sin DEV, la app trabaja sobre PROD.
 3. **Conexiones:** dar de alta el nombre lógico de cada origen con el id de la conexión de Fabric de cada ambiente.
 4. **Primera tabla:** darla de alta, cargarla (Cargar DEV o, sin DEV, habilitarla en PROD y Cargar PROD) y revisar el historial y Monitoreo.
 5. Compartir la app con los desarrolladores (permiso *Run and interact* sobre el item de la app).

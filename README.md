@@ -34,7 +34,7 @@ Un solo comando instala o actualiza el integrador y su app en un workspace de Fa
 npx -y github:PiConsulting/integrador-fabric-v2
 ```
 
-Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después un formulario con desplegables para el workspace, los lakehouses y las conexiones, el plan para revisar y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.6`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
+Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después un formulario con desplegables para el workspace, los lakehouses y las conexiones, el plan para revisar y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.7`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
 
 **Requisitos:** un usuario con rol Admin en el workspace. Antes, un administrador tiene que preparar lo que requiere permisos que el instalador no debe tener:
 

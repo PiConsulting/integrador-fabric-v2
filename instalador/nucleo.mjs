@@ -131,6 +131,8 @@ export async function iniciarSesion({ interactivo = false, tenant } = {}) {
   const claims = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
   return {
     token: async () => (await credencial.getToken(alcance)).token,
+    /** Token para otro recurso (por ejemplo la base de la app: https://database.windows.net/.default). */
+    tokenPara: async (scope) => (await credencial.getToken(scope)).token,
     claims,
     usuario: claims.upn ?? claims.unique_name ?? claims.email ?? claims.oid,
     tenant: claims.tid,
@@ -473,6 +475,84 @@ export async function repetirPrueba(ctx) {
   return Promise.all(ambientes.map((amb) => probarSinCortar(ctx.fabric, amb ? cfgAmbiente(ctx.cfg, amb) : ctx.cfg, amb, ctx)));
 }
 
+/**
+ * Carga en la base de la app los ambientes que el instalador ya conoce (workspace y Key Vault con los nombres de los
+ * secretos del service principal), para que la app quede lista sin pasar por Ambientes. Si el ambiente ya existe,
+ * actualiza esos datos y no toca el resto (ultima verificacion o aplicacion). Usa la misma conexion SQL que rayfin up.
+ */
+export async function cargarAmbientes(ctx, appWs, baseId, ambientes, { tabla = 'dbo.Ambientes' } = {}) {
+  const info = (await ctx.fabric.call('GET', `/workspaces/${appWs}/sqlDatabases/${baseId}`)).properties ?? {};
+  const [servidor, puerto] = String(info.serverFqdn ?? '').split(',');
+  if (!servidor || !info.databaseName) throw new Error('no se encontró la conexión de la base de la app');
+  const token = await ctx.sesion.tokenPara('https://database.windows.net/.default');
+  const filas = await Promise.all(ambientes.map(async (a) => ({
+    ...a, nombre_workspace: (await ctx.fabric.call('GET', `/workspaces/${a.workspace_id}`)).displayName,
+  })));
+  await sqlEjecutar({ servidor, puerto: Number(puerto) || 1433, base: info.databaseName, token }, async (correr) => {
+    for (const f of filas) {
+      await correr(`
+        IF EXISTS (SELECT 1 FROM ${tabla} WHERE ambiente = @ambiente)
+          UPDATE ${tabla} SET workspace_id = @workspace_id, nombre_workspace = @nombre_workspace, kv_url = @kv_url,
+            secreto_client_id = @secreto_client_id, secreto_client_secret = @secreto_client_secret,
+            secreto_tenant = @secreto_tenant, modificado_por = @usuario, modificado_en = SYSUTCDATETIME()
+          WHERE ambiente = @ambiente
+        ELSE
+          INSERT INTO ${tabla} (ambiente, workspace_id, nombre_workspace, kv_url, secreto_client_id, secreto_client_secret,
+            secreto_tenant, modificado_por, modificado_en)
+          VALUES (@ambiente, @workspace_id, @nombre_workspace, @kv_url, @secreto_client_id, @secreto_client_secret,
+            @secreto_tenant, @usuario, SYSUTCDATETIME())`, {
+        ambiente: f.ambiente, workspace_id: f.workspace_id, nombre_workspace: f.nombre_workspace ?? null,
+        kv_url: f.kv_url || null, secreto_client_id: f.secreto_client_id || null, secreto_client_secret: f.secreto_client_secret || null,
+        secreto_tenant: f.secreto_tenant || null, usuario: ctx.sesion.usuario ?? 'instalador',
+      });
+    }
+  });
+  return filas.map((f) => f.ambiente);
+}
+
+/** Abre una conexion a la base (token de Entra ID), corre fn(correr) y la cierra. correr(sql, parametros string). */
+export async function sqlEjecutar({ servidor, puerto = 1433, base, token }, fn) {
+  const { Connection, Request, TYPES } = await import('tedious');
+  const conexion = new Connection({
+    server: servidor,
+    authentication: { type: 'azure-active-directory-access-token', options: { token } },
+    // La base de una app de Fabric se pausa sola: la primera conexion puede tardar en despertarla.
+    options: { database: base, port: puerto, encrypt: true, connectTimeout: 120_000, requestTimeout: 120_000 },
+  });
+  await new Promise((ok, mal) => conexion.connect((e) => (e ? mal(e) : ok())));
+  const correr = (sql, parametros = {}) => new Promise((ok, mal) => {
+    const filas = [];
+    const pedido = new Request(sql, (e) => (e ? mal(e) : ok(filas)));
+    for (const [k, v] of Object.entries(parametros)) pedido.addParameter(k, TYPES.NVarChar, v);
+    pedido.on('row', (cols) => filas.push(Object.fromEntries(cols.map((c) => [c.metadata.colName, c.value]))));
+    conexion.execSql(pedido);
+  });
+  try {
+    return await fn(correr);
+  } finally {
+    conexion.close();
+  }
+}
+
+/** Datos del ambiente para la app: el workspace y donde estan los secretos del service principal. */
+const ambienteDe = (cfg) => ({
+  ambiente: cfg.ambiente, workspace_id: cfg.workspace_id, kv_url: cfg.sp_kv_url, secreto_client_id: cfg.sp_secreto_client_id,
+  secreto_client_secret: cfg.sp_secreto_client_secret, secreto_tenant: cfg.sp_secreto_tenant,
+});
+
+/** Carga los ambientes en la app sin cortar la instalacion: si falla, queda el aviso para cargarlos a mano. */
+async function cargarAmbientesSinCortar(ctx, appWs, baseId, ambientes) {
+  try {
+    const hechos = await cargarAmbientes(ctx, appWs, baseId, ambientes);
+    ctx.log(`Ambientes cargados en la app: ${hechos.join(', ')}.`);
+    return hechos;
+  } catch (e) {
+    ctx.aviso(`No se pudieron cargar los ambientes en la app (${String(e.message).slice(0, 300)}): cargarlos en la app, `
+      + `página Ambientes (${ambientes.map((a) => a.ambiente).join(' y ')}).`);
+    return [];
+  }
+}
+
 /** Base de datos de la app instalada en otro workspace (la de PROD, para un integrador de DEV). */
 async function enlaceAppExterna(fabric, externa) {
   const nombreItem = externa.nombre_item || 'app_int_integrador';
@@ -629,6 +709,12 @@ async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
       probar_ = true;
     }
   }
+  // La app queda lista: con el ambiente cargado (si no, la app no muestra lo de DEV ni sabe qué workspace usar).
+  let ambientes = [];
+  if (app) ambientes = await cargarAmbientesSinCortar(ctx, cfg.workspace_id, app.baseDatosId, [ambienteDe(cfg)]);
+  else if (enlaceApp.app_base_datos_id && cfg.app?.instalar === 'n') {
+    ambientes = await cargarAmbientesSinCortar(ctx, enlaceApp.app_workspace_id, enlaceApp.app_base_datos_id, [ambienteDe(cfg)]);
+  }
   if (probar_) {
     if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
     pruebas.push(await probarSinCortar(fabric, cfg, null, ctx));
@@ -636,7 +722,7 @@ async function aplicarUno(ctx, plId, { sinApp = false, prueba } = {}) {
     ctx.aviso('Prueba de humo omitida: el integrador todavía no está enlazado con una app.');
   }
   for (const a of r.avisos ?? []) ctx.aviso(a);
-  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null, pruebas };
+  return { version: r.version, ambiente: cfg.ambiente, carpeta: cfg.carpeta, app: app?.url ?? null, pruebas, ambientes };
 }
 
 /** DEV y PROD en una pasada: integradores en paralelo, la app una vez (con los dos logs) y el enlace de los dos. */
@@ -683,6 +769,11 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
       probar_ = true;
     }
   }
+  let ambientes = [];
+  if (app) {
+    ambientes = await cargarAmbientesSinCortar(ctx, cfg.workspace_id, app.baseDatosId,
+      [ambienteDe(cfgAmbiente(cfg, 'PROD')), ambienteDe(cfgAmbiente(cfg, 'DEV'))]);
+  }
   if (probar_) {
     if (ctx.etapaActual !== 'Enlace con la app y prueba') ctx.etapa('Prueba de humo');
     pruebas.push(...(await ambos((amb, c) => probarSinCortar(fabric, c, amb, ctx))));
@@ -691,5 +782,5 @@ async function aplicarDoble(ctx, plId, { sinApp = false, prueba } = {}) {
   }
   ['PROD', 'DEV'].forEach((amb, i) => avisosDeploy.push(...(r[i].avisos ?? []).map((a) => `[${amb}] ${a}`)));
   for (const a of avisosDeploy) ctx.aviso(a);
-  return { version: r[0].version, ambiente: 'DEV y PROD', carpeta: cfg.carpeta, app: app?.url ?? null, pruebas };
+  return { version: r[0].version, ambiente: 'DEV y PROD', carpeta: cfg.carpeta, app: app?.url ?? null, pruebas, ambientes };
 }

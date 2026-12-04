@@ -113,7 +113,7 @@ def check_identity():
               .orderBy(F.col("fecha_fin").desc())
               .select(F.get_json_object("detalle", "$.service_principal.object_id").alias("oid")).first())
     if not sp_row or not sp_row["oid"]:
-        return ["No hay un service principal aplicado: configuralo y aplicalo desde la app (Identidad)."]
+        return ["No hay un service principal aplicado: configuralo y aplicalo desde la app (Ambientes)."]
     sp_oid = sp_row["oid"].lower()
     headers = {"Authorization": f"Bearer {notebookutils.credentials.getToken('pbi')}"}
     base = f"https://api.fabric.microsoft.com/v1/workspaces/{WORKSPACE_ID}"
@@ -129,7 +129,7 @@ def check_identity():
                                     "la programacion): programar el pipeline que la envuelve.")
                 elif owner != sp_oid:
                     problems.append(f"La programacion de {item['nombre']} esta a nombre de {owner} y no del service "
-                                    f"principal {sp_oid}: alguien la modifico. Aplicar la identidad desde la app.")
+                                    f"principal {sp_oid}: alguien la modifico. Aplicar la identidad desde la app (Ambientes).")
     return problems
 
 

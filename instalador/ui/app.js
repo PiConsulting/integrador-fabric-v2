@@ -847,7 +847,9 @@ function pantallaListo() {
         h('a', { href: r.app, target: '_blank', rel: 'noopener', class: 'boton primario', style: 'text-decoration:none' }, 'Abrir la app')),
       h('h2', {}, 'Próximos pasos'),
       h('ol', { class: 'siguientes' },
-        r.app && h('li', {}, `En la app, Ambientes → ${est.cfg.ambiente === 'DEV_PROD' ? 'PROD y DEV (cada uno con su workspace)' : r.ambiente}: completá el Key Vault y los secretos del service principal y apretá Verificar.`),
+        r.app && h('li', {}, r.ambientes?.length
+          ? `Los ambientes ${r.ambientes.join(' y ')} ya quedaron cargados en la app. En Ambientes, apretá Verificar para probar el service principal.`
+          : `En la app, Ambientes → ${est.cfg.ambiente === 'DEV_PROD' ? 'PROD y DEV (cada uno con su workspace)' : r.ambiente}: completá el Key Vault y los secretos del service principal y apretá Verificar.`),
         h('li', {}, 'En Conexiones, cargá el nombre lógico de cada origen con el id de su conexión de Fabric.'),
         h('li', {}, 'Dá de alta una tabla, cargala y revisá Monitoreo.'),
         r.app && h('li', {}, 'Compartí la app con los desarrolladores (permiso Run and interact).')),
