@@ -12,7 +12,7 @@
 <script>
   (() => {
     const p = new URLSearchParams(location.search);
-    const tema = p.get("tema") || localStorage.getItem("int-tema") || "dark";
+    const tema = p.get("tema") || localStorage.getItem("int-tema") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     const idioma = p.get("lang") || localStorage.getItem("int-lang") || "es";
     document.documentElement.setAttribute("data-theme", tema);
     document.documentElement.setAttribute("lang", idioma);
@@ -73,7 +73,7 @@
     backdrop-filter: blur(10px); border-bottom: 1px solid var(--borde);
   }
   .barra { display: flex; align-items: center; justify-content: space-between; height: 68px; gap: 16px; }
-  .marca { display: flex; align-items: center; gap: 10px; text-decoration: none; white-space: nowrap; }
+  .marca { display: flex; align-items: center; gap: 10px; text-decoration: none; white-space: nowrap; min-height: 44px; }
   .marca svg { width: 30px; height: 30px; }
   .marca b { font-weight: 800; font-size: 19px; letter-spacing: -.01em; }
   .marca span { font-weight: 400; font-size: 19px; }
@@ -179,8 +179,10 @@
   .panel p { color: var(--texto-2); margin: 0 0 20px; }
   .consola {
     font-family: var(--mono); font-size: 13.5px; line-height: 1.7; background: var(--bg); border: 1px solid var(--borde);
-    border-radius: 10px; padding: 16px 18px; color: var(--texto); overflow-x: auto; white-space: pre;
+    border-radius: 10px; padding: 16px 18px; color: var(--texto); overflow-x: auto;
+    display: grid; grid-template-columns: max-content 1fr; column-gap: 18px;
   }
+  .consola .k, .consola .v { white-space: nowrap; }
   .consola .c { color: var(--texto-3); }
   .consola .ok { color: var(--ok); }
   .consola .av { color: var(--aviso); }
@@ -302,22 +304,95 @@
   .aparecer { opacity: 0; transform: translateY(16px); transition: opacity .6s ease, transform .6s ease; }
   .aparecer.visible { opacity: 1; transform: none; }
 
+  section[id] { scroll-margin-top: 68px; }
+
+  /* Menú para pantallas chicas */
+  .menu-btn { display: none; font-size: 16px; }
+  .menu-movil { border-top: 1px solid var(--borde); padding: 4px 0 16px; }
+  .menu-movil[hidden] { display: none; }
+  .menu-movil a { display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid var(--borde); text-decoration: none; font-weight: 600; font-size: 17px; }
+  .menu-movil .pildora { margin-top: 16px; }
+
   @media (max-width: 1060px) {
+    /* Desliza en horizontal (solo en pantallas chicas: en escritorio recortaría el halo del paso activo) */
+    .capas, .tablist.t5 { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .capas::-webkit-scrollbar, .tablist.t5::-webkit-scrollbar { display: none; }
     nav.secciones { display: none; }
+    .menu-btn { display: inline-flex; justify-content: center; }
     .recorrido, .dos-col, .tabpanel { grid-template-columns: 1fr; }
     .g4 { grid-template-columns: repeat(2, 1fr); }
     .g3 { grid-template-columns: 1fr 1fr; }
-    .tablist.t5 { grid-template-columns: repeat(5, minmax(150px, 1fr)); overflow-x: auto; }
     .cifras { grid-template-columns: 1fr 1fr; }
-    .kpis { grid-template-columns: repeat(3, 1fr); }
+
+    /* Recorrido: los pasos pasan a una tira horizontal arriba del panel */
+    .recorrido { gap: 14px; }
+    .capas { display: flex; gap: 8px; margin: 0 -24px; padding: 2px 24px 4px; scroll-padding-inline: 24px; }
+    .capas::before, .capas::after, .capa::before { display: none; }
+    .capa { flex: 0 0 auto; padding-left: 0; scroll-snap-align: start; }
+    .capa button { padding: 9px 14px 9px 10px; gap: 10px; border-radius: 999px; }
+    .capa .icono { flex-basis: 28px; height: 28px; border-radius: 50%; font-size: 14px; }
+    .capa small, .capa .quien { display: none; }
+
+    /* Pestañas de instalación: tira horizontal sin recortar los nombres */
+    .tablist.t5 { display: flex; margin: 0 -24px 16px; padding: 0 24px; scroll-padding-inline: 24px; position: relative; }
+    .tablist.t5 .tab { flex: 0 0 auto; scroll-snap-align: start; }
   }
   @media (max-width: 640px) {
     .g4, .g3, .g2 { grid-template-columns: 1fr; }
     .origen.doble { grid-column: auto; }
-    section { padding: 72px 0; }
+    section { padding: 56px 0; }
+    .cierre { padding: 72px 0; }
+    .controles .btn-tema { display: none; }
+
+    .hero { padding: 48px 0 56px; }
+    .etiqueta { font-size: 11px; letter-spacing: .08em; padding: 6px 10px; white-space: nowrap; }
+    h1 { font-size: 36px; margin: 20px 0 18px; }
+    .bajada { font-size: 17px; margin-bottom: 28px; }
+    .botones .boton { flex: 1 1 100%; justify-content: center; }
+    .tecnologia { margin-top: 32px; gap: 8px; }
+    .chip { padding: 6px 10px; font-size: 13px; }
+    .cifras { margin-top: 40px; }
+    .cifra { padding: 16px 18px; }
+    .cifra b { font-size: 28px; }
+    .cifra span { font-size: 13px; }
+
+    h2 { font-size: 30px; }
+    .intro { font-size: 17px; margin-bottom: 32px; }
+
+    .panel { padding: 20px; }
+    .panel h3 { font-size: 20px; }
+    .consola { font-size: 12.5px; padding: 12px 14px; column-gap: 12px; }
+    .consola .v { white-space: normal; overflow-wrap: anywhere; }
+
+    /* Tarjetas más compactas */
+    .origen { padding: 12px 14px; gap: 12px; }
+    .tarjeta .icono-t { width: 34px; height: 34px; font-size: 16px; }
+    .origen .icono-t { flex-basis: 34px; }
+    #operacion .tarjeta { display: grid; grid-template-columns: 34px 1fr; column-gap: 12px; align-items: center; padding: 18px; }
+    #operacion .tarjeta .icono-t { margin: 0; }
+    #operacion .tarjeta h3 { margin: 0; font-size: 18px; }
+    #operacion .tarjeta p { grid-column: 1 / -1; margin-top: 10px; }
+    .controles-lista li { padding: 16px 0; }
+
+    /* Maqueta de la app: solo lo que entra sin recortar */
     .tablist.t2 { grid-template-columns: 1fr 1fr; }
-    .tablist.t2 .tab { padding: 14px; }
+    .tablist.t2 .tab { padding: 12px 14px; }
     .tablist.t2 .tab span { display: none; }
+    .app-top nav > :nth-child(n+5) { display: none; }
+    .kpis { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .kpi:nth-child(n+4) { display: none; }
+    table.mini th:nth-child(n+4), table.mini td:nth-child(n+4) { display: none; }
+    table.mini th, table.mini td { padding: 8px 6px; }
+
+    .tabpanel { padding: 20px; gap: 0; }
+    .tabpanel > div:first-child { display: none; }
+    .comando { padding: 10px 10px 10px 16px; font-size: 13px; }
+    .comando code { -webkit-mask-image: linear-gradient(90deg, #000 80%, transparent); mask-image: linear-gradient(90deg, #000 80%, transparent); }
+  }
+  /* Objetivos táctiles de 44 px */
+  @media (pointer: coarse) {
+    .pildora { height: 44px; min-width: 44px; }
+    .nav-btn { flex-basis: 44px; width: 44px; height: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; scroll-behavior: auto !important; }
@@ -343,8 +418,19 @@
     </nav>
     <div class="controles">
       <button class="pildora" id="btn-idioma" aria-label="Idioma / Language"><span data-l="es">ES</span><span>|</span><span data-l="en">EN</span></button>
-      <button class="pildora" id="btn-tema"><span lang="es">Tema</span><span lang="en">Theme</span> <span id="icono-tema">☾</span></button>
+      <button class="pildora btn-tema"><span lang="es">Tema</span><span lang="en">Theme</span> <span class="icono-tema">☾</span></button>
+      <button class="pildora menu-btn" id="btn-menu" aria-expanded="false" aria-controls="menu-movil" aria-label="Menú">☰</button>
     </div>
+  </div>
+  <div class="contenedor menu-movil" id="menu-movil" hidden>
+    <a href="#recorrido"><span lang="es">Cómo funciona</span><span lang="en">How it works</span></a>
+    <a href="#origenes"><span lang="es">Orígenes</span><span lang="en">Sources</span></a>
+    <a href="#calidad"><span lang="es">Calidad</span><span lang="en">Quality</span></a>
+    <a href="#app"><span lang="es">La app</span><span lang="en">The app</span></a>
+    <a href="#instalacion"><span lang="es">Instalación</span><span lang="en">Installation</span></a>
+    <a href="#operacion"><span lang="es">Operación</span><span lang="en">Operations</span></a>
+    <a href="#alcance"><span lang="es">Alcance</span><span lang="en">Scope</span></a>
+    <button class="pildora btn-tema"><span lang="es">Cambiar tema</span><span lang="en">Switch theme</span> <span class="icono-tema">☾</span></button>
   </div>
 </header>
 
@@ -466,11 +552,6 @@
       <h2><span lang="es">Sin tocar pipelines: <em>alta, carga y monitoreo</em></span><span lang="en">No pipelines to touch: <em>register, load, monitor</em></span></h2>
       <p class="intro"><span lang="es">Una Fabric App con tu marca, instalada en tu workspace. Los desarrolladores dan de alta y prueban sus tablas en DEV; los administradores deciden qué pasa a PROD y cuándo corre.</span><span lang="en">A Fabric App with your branding, installed in your workspace. Developers register and test their tables in DEV; administrators decide what goes to PROD and when it runs.</span></p>
 
-      <div class="tablist t2" role="tablist">
-        <button class="tab" role="tab" aria-selected="true" aria-controls="app-dev"><span>01</span><strong lang="es">Desarrolladores</strong><strong lang="en">Developers</strong></button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="app-adm"><span>02</span><strong lang="es">Administradores</strong><strong lang="en">Administrators</strong></button>
-      </div>
-
       <div class="dos-col aparecer">
         <div class="app-mock" aria-hidden="true">
           <div class="app-top">
@@ -499,6 +580,10 @@
         </div>
 
         <div>
+          <div class="tablist t2" role="tablist">
+            <button class="tab" role="tab" aria-selected="true" aria-controls="app-dev"><span>01</span><strong lang="es">Desarrolladores</strong><strong lang="en">Developers</strong></button>
+            <button class="tab" role="tab" aria-selected="false" aria-controls="app-adm"><span>02</span><strong lang="es">Administradores</strong><strong lang="en">Administrators</strong></button>
+          </div>
           <div class="funciones" role="tabpanel" id="app-dev">
             <div><strong lang="es">Alta guiada</strong><strong lang="en">Guided registration</strong><span lang="es">Origen, conexión, clave, carga completa o incremental y perfil de cómputo. Muestra cómo van a quedar Bronze y Silver antes de guardar.</span><span lang="en">Source, connection, key, full or incremental load and compute profile. Shows how Bronze and Silver will look before saving.</span></div>
             <div><strong lang="es">Cargar en DEV</strong><strong lang="en">Load in DEV</strong><span lang="es">Lanza la carga desde la tabla y sigue el job hasta que termina.</span><span lang="en">Runs the load from the table and follows the job until it finishes.</span></div>
@@ -737,8 +822,8 @@
   let actual = 0, auto = true, timer = null;
 
   function dibujarCapas() {
-    const l = idioma();
-    $("#capas").innerHTML = PASOS.map((p, i) => `
+    const l = idioma(), ol = $("#capas"), x = ol.scrollLeft;
+    ol.innerHTML = PASOS.map((p, i) => `
       <li class="capa${i === actual ? " actual" : ""}${i < actual ? " hecha" : ""}">
         <button data-i="${i}" aria-current="${i === actual ? "step" : "false"}">
           <span class="icono">${p.icono}</span>
@@ -748,6 +833,18 @@
       </li>`).join("");
     $("#capas").style.setProperty("--avance", actual / (PASOS.length - 1));
     medirLinea();
+    // En la tira horizontal (pantallas chicas), lleva el paso activo a la vista
+    ol.scrollLeft = x;
+    if (ol.scrollWidth > ol.clientWidth) ol.scrollTo({ left: ol.children[actual].offsetLeft - 24, behavior: "smooth" });
+  }
+
+  // Cada línea de la consola es "clave  valor"; se arma como grilla para que el valor pueda ir en varias líneas
+  function consola(html) {
+    return html.split("\n").map(l => {
+      const m = l.match(/^(<span class="(?:c|ok|av)">)([^<]*)(<\/span>)\s+(.*)$/);
+      return m ? `<span class="k">${m[1]}${m[2].trim()}${m[3]}</span><span class="v">${m[4]}</span>`
+               : `<span class="k"></span><span class="v">${l.trim()}</span>`;
+    }).join("");
   }
 
   // La línea va del centro del primer círculo al centro del último
@@ -771,7 +868,7 @@
     $("#panel-tag").textContent = d.tag;
     $("#panel-titulo").textContent = d.h;
     $("#panel-texto").textContent = d.p;
-    $("#panel-consola").innerHTML = d.c;
+    $("#panel-consola").innerHTML = consola(d.c);
     $("#panel-puntos").innerHTML = d.pts.map(x => `<li>${x}</li>`).join("");
     document.querySelectorAll("#progreso i").forEach((b, k) => b.classList.toggle("on", k <= actual));
   }
@@ -788,13 +885,38 @@
   $("#sig").onclick = () => manual(actual + 1);
   $("#pausa").onclick = () => { auto = !auto; programar(); };
 
+  // Deslizar el panel con el dedo cambia de paso
+  let toque = null;
+  $(".panel").addEventListener("touchstart", e => { toque = e.touches[0]; }, { passive: true });
+  $(".panel").addEventListener("touchend", e => {
+    if (!toque) return;
+    const t = e.changedTouches[0], dx = t.clientX - toque.clientX, dy = t.clientY - toque.clientY;
+    toque = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) manual(actual + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
+  const menu = $("#menu-movil"), btnMenu = $("#btn-menu");
+  function abrirMenu(si) {
+    menu.hidden = !si;
+    btnMenu.setAttribute("aria-expanded", si);
+    btnMenu.textContent = si ? "✕" : "☰";
+  }
+  btnMenu.onclick = () => abrirMenu(menu.hidden);
+  menu.addEventListener("click", e => { if (e.target.closest("a")) abrirMenu(false); });
+  document.addEventListener("click", e => { if (!menu.hidden && !e.target.closest("header")) abrirMenu(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") abrirMenu(false); });
+  matchMedia("(min-width: 1061px)").addEventListener("change", e => { if (e.matches) abrirMenu(false); });
+
   document.querySelectorAll('[role="tablist"]').forEach(lista => {
     const tabs = [...lista.querySelectorAll('[role="tab"]')];
-    const elegir = t => tabs.forEach(x => {
-      const on = x === t;
-      x.setAttribute("aria-selected", on);
-      document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
-    });
+    const elegir = t => {
+      tabs.forEach(x => {
+        const on = x === t;
+        x.setAttribute("aria-selected", on);
+        document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
+      });
+      if (lista.scrollWidth > lista.clientWidth) lista.scrollTo({ left: t.offsetLeft - 24, behavior: "smooth" });
+    };
     tabs.forEach((t, k) => {
       t.onclick = () => elegir(t);
       t.onkeydown = e => {
@@ -816,11 +938,14 @@
     document.documentElement.lang = n; localStorage.setItem("int-lang", n);
     marcarIdioma(); mostrar(actual);
   };
-  function marcarTema() { $("#icono-tema").textContent = document.documentElement.dataset.theme === "light" ? "☀" : "☾"; }
-  $("#btn-tema").onclick = () => {
+  function marcarTema() {
+    const claro = document.documentElement.dataset.theme === "light";
+    document.querySelectorAll(".icono-tema").forEach(s => { s.textContent = claro ? "☀" : "☾"; });
+  }
+  document.querySelectorAll(".btn-tema").forEach(b => b.onclick = () => {
     const n = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = n; localStorage.setItem("int-tema", n); marcarTema();
-  };
+  });
 
   $("#copiar").onclick = async () => {
     try { await navigator.clipboard.writeText("npx -y github:PiConsulting/integrador-fabric-v2"); } catch (e) {}
@@ -829,7 +954,8 @@
     setTimeout(() => { b.innerHTML = prev; }, 1600);
   };
 
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) auto = false;
+  // En el celular el panel no avanza solo: cambiaría de altura mientras se lee
+  if (matchMedia("(prefers-reduced-motion: reduce), (max-width: 1060px)").matches) auto = false;
   const obs = new IntersectionObserver(es => es.forEach(e => {
     if (e.isIntersecting) { e.target.classList.add("visible"); obs.unobserve(e.target); }
   }), { threshold: .12 });
