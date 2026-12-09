@@ -8,7 +8,7 @@ Pipeline integrador de ingesta para Microsoft Fabric, guiado por metadata: lleva
 
 | Carpeta | Contenido |
 |---|---|
-| [`docs/`](./docs) | Instalación ([instalacion.md](./docs/instalacion.md)), diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) |
+| [`docs/`](./docs) | Instalación ([instalacion.md](./docs/instalacion.md)), diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) y presentación del producto ([landing/index.html](./docs/landing/index.html)) |
 | [`integrador/`](./integrador) | Notebooks y pipelines del integrador, y scripts para publicarlos en Fabric |
 | [`app_integrador/`](./app_integrador) | Fabric App (Rayfin): alta de tablas para desarrolladores, monitoreo y administración |
 

@@ -1,0 +1,843 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integrador de datos para Microsoft Fabric | Pi Consulting</title>
+<meta name="description" content="Pipeline integrador guiado por metadata para Microsoft Fabric: de cualquier origen a Bronze y Silver, con calidad verificada, una app para operarlo y una instalación de un solo comando.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg width='32' height='32' viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M25.8831 9.75733L26.6368 9.74305C29.6434 9.53393 32 6.55873 32 2.96569V0H5.69818C2.556 0 0 3.04651 0 6.79164V9.74305H11.0574C7.77569 10.0662 5.19178 13.3409 5.19178 17.3331V32H13.4141V9.74305H17.7087V21.7579C17.7087 27.3281 21.457 31.8717 26.1024 32H26.3058H32V22.2522H25.8831V9.75257V9.75733Z' fill='%23FFF100'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script>
+  (() => {
+    const p = new URLSearchParams(location.search);
+    const tema = p.get("tema") || localStorage.getItem("int-tema") || "dark";
+    const idioma = p.get("lang") || localStorage.getItem("int-lang") || "es";
+    document.documentElement.setAttribute("data-theme", tema);
+    document.documentElement.setAttribute("lang", idioma);
+  })();
+</script>
+<style>
+  :root {
+    --amarillo: #FFF100;
+    --sobre-amarillo: #101212;
+    --bg: #101212;
+    --bg-alt: #151717;
+    --superficie: #1a1c1c;
+    --superficie-2: #202323;
+    --borde: #2c2f2f;
+    --borde-fuerte: #3d4141;
+    --texto: #f4f4f1;
+    --texto-2: #b9bcb8;
+    --texto-3: #8a8e8a;
+    --ok: #5ee08a;
+    --aviso: #ffb547;
+    --error: #ff6b6b;
+    --linea: rgba(255, 241, 0, .14);
+    --radio: 14px;
+    --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+  html[data-theme="light"] {
+    --bg: #f7f6f1;
+    --bg-alt: #efeee7;
+    --superficie: #ffffff;
+    --superficie-2: #f4f3ee;
+    --borde: #e1dfd6;
+    --borde-fuerte: #c9c6ba;
+    --texto: #101212;
+    --texto-2: #43474a;
+    --texto-3: #6b6f70;
+    --ok: #138a43;
+    --aviso: #b26a00;
+    --error: #c62828;
+    --linea: rgba(16, 18, 18, .08);
+  }
+  html[lang="es"] [lang="en"], html[lang="en"] [lang="es"] { display: none !important; }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--texto);
+    font-family: "Mona Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  code, .mono { font-family: var(--mono); }
+  .contenedor { width: min(1180px, 100% - 48px); margin-inline: auto; }
+
+  /* Encabezado */
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px); border-bottom: 1px solid var(--borde);
+  }
+  .barra { display: flex; align-items: center; justify-content: space-between; height: 68px; gap: 16px; }
+  .marca { display: flex; align-items: center; gap: 10px; text-decoration: none; white-space: nowrap; }
+  .marca svg { width: 30px; height: 30px; }
+  .marca b { font-weight: 800; font-size: 19px; letter-spacing: -.01em; }
+  .marca span { font-weight: 400; font-size: 19px; }
+  nav.secciones { display: flex; gap: 26px; font-size: 14px; color: var(--texto-2); white-space: nowrap; }
+  nav.secciones a { text-decoration: none; }
+  nav.secciones a:hover { color: var(--texto); }
+  .controles { display: flex; gap: 10px; align-items: center; }
+  .pildora {
+    display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px;
+    border: 1px solid var(--borde-fuerte); border-radius: 999px; background: transparent;
+    color: var(--texto-2); font: 600 13px "Mona Sans", sans-serif; cursor: pointer; white-space: nowrap;
+  }
+  .pildora .activo { color: var(--texto); border-bottom: 2px solid var(--amarillo); }
+  .pildora:hover { color: var(--texto); border-color: var(--texto-3); }
+
+  /* Hero */
+  .hero { position: relative; overflow: hidden; padding: 96px 0 88px; border-bottom: 1px solid var(--borde); }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(var(--linea) 1px, transparent 1px),
+      linear-gradient(90deg, var(--linea) 1px, transparent 1px);
+    background-size: 88px 88px;
+    mask-image: radial-gradient(ellipse at 75% 30%, #000 0%, transparent 70%);
+    -webkit-mask-image: radial-gradient(ellipse at 75% 30%, #000 0%, transparent 70%);
+  }
+  .hero .contenedor { position: relative; }
+  .etiqueta {
+    display: inline-block; padding: 6px 14px; border: 1px solid var(--borde-fuerte); border-radius: 6px;
+    color: var(--amarillo); font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  }
+  html[data-theme="light"] .etiqueta { color: var(--texto); background: var(--amarillo); border-color: var(--amarillo); }
+  .sobretitulo { color: var(--amarillo); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 10px; }
+  html[data-theme="light"] .sobretitulo { color: var(--texto-2); }
+  h1 { font-size: clamp(40px, 6vw, 76px); line-height: 1.16; font-weight: 800; letter-spacing: -.03em; margin: 24px 0 26px; max-width: 1000px; }
+  .resaltado {
+    display: inline; background: var(--amarillo); color: var(--sobre-amarillo);
+    padding: 0 .16em; border-radius: .16em; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  }
+  .bajada { font-size: clamp(18px, 2vw, 22px); color: var(--texto-2); max-width: 780px; margin: 0 0 36px; font-weight: 400; }
+  .botones { display: flex; gap: 14px; flex-wrap: wrap; }
+  .boton {
+    display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-radius: 999px;
+    font-weight: 700; font-size: 16px; text-decoration: none; white-space: nowrap; border: 1px solid var(--borde-fuerte);
+    transition: transform .15s;
+  }
+  .boton.primario { background: var(--amarillo); color: var(--sobre-amarillo); border-color: var(--amarillo); }
+  .boton:hover { transform: translateY(-1px); }
+  .tecnologia { display: flex; align-items: center; gap: 14px; margin-top: 44px; color: var(--texto-3); font-size: 14px; font-weight: 600; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px;
+    background: var(--superficie); border: 1px solid var(--borde); color: var(--texto); font-weight: 600; font-size: 14px; white-space: nowrap;
+  }
+  .cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-top: 64px; background: var(--borde); border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; }
+  .cifra { background: var(--bg); padding: 22px 24px; }
+  .cifra b { display: block; font-size: 34px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; }
+  .cifra span { color: var(--texto-3); font-size: 14px; }
+
+  /* Secciones */
+  section { padding: 104px 0; border-bottom: 1px solid var(--borde); }
+  section.alt { background: var(--bg-alt); }
+  h2 { font-size: clamp(32px, 4vw, 48px); line-height: 1.2; letter-spacing: -.025em; font-weight: 800; margin: 0 0 18px; max-width: 900px; }
+  h2 em { font-style: normal; background: var(--amarillo); color: var(--sobre-amarillo); padding: 0 .14em; border-radius: .14em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  h3 { font-size: 20px; margin: 0 0 8px; letter-spacing: -.01em; }
+  .intro { color: var(--texto-2); max-width: 780px; margin: 0 0 48px; font-size: 19px; }
+  .dos-col { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+
+  /* Recorrido */
+  .recorrido { display: grid; grid-template-columns: 410px 1fr; gap: 24px; }
+  .recorrido > *, .dos-col > *, .tabpanel > *, .capas > li { min-width: 0; }
+  .capas { list-style: none; margin: 0; padding: 0 0 0 26px; position: relative; display: grid; gap: 10px; }
+  .capas::before { content: ""; position: absolute; left: 8px; top: var(--ini, 30px); height: var(--largo, 0); width: 2px; background: var(--borde-fuerte); }
+  .capas::after {
+    content: ""; position: absolute; left: 8px; top: var(--ini, 30px); width: 2px; background: var(--amarillo);
+    height: calc(var(--largo, 0px) * var(--avance, 0)); transition: height .5s ease;
+  }
+  .capa button {
+    position: relative; width: 100%; display: flex; align-items: center; gap: 14px; text-align: left;
+    padding: 14px 16px; border-radius: 12px; border: 1px solid var(--borde); background: var(--superficie);
+    color: var(--texto); font: inherit; cursor: pointer; transition: border-color .2s, background .2s;
+  }
+  /* centro del círculo = centro de la línea (x = 9px dentro de .capas) */
+  .capa button::before {
+    content: ""; position: absolute; left: -24px; top: 50%; width: 14px; height: 14px; margin-top: -7px;
+    border-radius: 50%; background: var(--bg); border: 2px solid var(--borde-fuerte); z-index: 1; transition: .2s;
+  }
+  .capa.hecha button::before { background: var(--amarillo); border-color: var(--amarillo); }
+  .capa.actual button { border-color: var(--amarillo); background: color-mix(in srgb, var(--amarillo) 9%, var(--superficie)); }
+  .capa.actual button::before { background: var(--amarillo); border-color: var(--amarillo); box-shadow: 0 0 0 6px color-mix(in srgb, var(--amarillo) 22%, transparent); }
+  .capa .icono { flex: 0 0 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: var(--superficie-2); border: 1px solid var(--borde); font-size: 16px; }
+  .capa .txt { flex: 1; min-width: 0; }
+  .capa strong { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .capa small { display: block; color: var(--texto-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .capa .quien { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-3); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
+
+  .panel { border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); padding: 26px; display: flex; flex-direction: column; min-height: 100%; }
+  .panel-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .panel-cab code { color: var(--texto-3); font-size: 12px; letter-spacing: .06em; white-space: nowrap; }
+  .paso-num { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 13px; color: var(--texto-3); }
+  .paso-num b { background: var(--amarillo); color: var(--sobre-amarillo); padding: 2px 10px; border-radius: 6px; font-size: 13px; }
+  .panel h3 { font-size: 24px; margin-bottom: 10px; }
+  .panel p { color: var(--texto-2); margin: 0 0 20px; }
+  .consola {
+    font-family: var(--mono); font-size: 13.5px; line-height: 1.7; background: var(--bg); border: 1px solid var(--borde);
+    border-radius: 10px; padding: 16px 18px; color: var(--texto); overflow-x: auto; white-space: pre;
+  }
+  .consola .c { color: var(--texto-3); }
+  .consola .ok { color: var(--ok); }
+  .consola .av { color: var(--aviso); }
+  .consola .am { color: var(--amarillo); }
+  html[data-theme="light"] .consola .am { color: #7a6f00; }
+  .puntos { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; list-style: none; }
+  .puntos li { font-size: 13px; color: var(--texto-2); border: 1px solid var(--borde); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+  .panel-pie { margin-top: auto; padding-top: 22px; display: flex; align-items: center; gap: 12px; }
+  .progreso { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .progreso i { height: 4px; border-radius: 4px; background: var(--borde-fuerte); transition: background .3s; }
+  .progreso i.on { background: var(--amarillo); }
+  .nav-btn { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--borde-fuerte); background: transparent; color: var(--texto); cursor: pointer; font-size: 14px; }
+  .nav-btn:hover { border-color: var(--amarillo); }
+  .leyenda { display: flex; gap: 24px; margin-top: 18px; color: var(--texto-3); font-size: 13px; flex-wrap: wrap; }
+  .leyenda span::before { content: ""; display: inline-block; width: 18px; height: 2px; vertical-align: middle; margin-right: 8px; background: var(--amarillo); }
+  .leyenda span.gris::before { background: var(--borde-fuerte); }
+
+  /* Grillas de tarjetas */
+  .grilla { display: grid; gap: 16px; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  .tarjeta { border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); padding: 24px; }
+  .tarjeta p { color: var(--texto-2); margin: 0; font-size: 15.5px; }
+  .tarjeta .icono-t { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--superficie-2); border: 1px solid var(--borde); margin-bottom: 18px; font-size: 18px; }
+  .origen { display: flex; align-items: center; gap: 14px; padding: 18px 20px; }
+  .origen .icono-t { margin: 0; flex: 0 0 40px; }
+  .origen strong { display: block; white-space: nowrap; }
+  .origen small { color: var(--texto-3); font-size: 13px; white-space: nowrap; }
+  .origen.plan { border-style: dashed; }
+  .origen.doble { grid-column: span 2; }
+  .grilla > * { min-width: 0; }
+  .modos .origen small { white-space: normal; }
+  .origen small { overflow: hidden; text-overflow: ellipsis; display: block; }
+  .origen > div:last-child { min-width: 0; }
+  .icono-t { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+  .subtitulo { margin: 40px 0 16px; font-size: 14px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--texto-3); }
+  .nota { margin-top: 20px; color: var(--texto-3); font-size: 14px; }
+
+  /* Calidad */
+  .controles-lista { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde); }
+  .controles-lista li { display: grid; grid-template-columns: 34px 1fr; gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--borde); }
+  .controles-lista .check { width: 26px; height: 26px; border-radius: 50%; background: var(--amarillo); color: var(--sobre-amarillo); display: grid; place-items: center; font-weight: 800; font-size: 14px; margin-top: 2px; }
+  .controles-lista strong { display: block; font-size: 17px; }
+  .controles-lista span { color: var(--texto-2); font-size: 15.5px; }
+
+  /* Pestañas */
+  .tablist { display: grid; gap: 10px; margin-bottom: 18px; }
+  .tablist.t5 { grid-template-columns: repeat(5, 1fr); }
+  .tablist.t2 { grid-template-columns: repeat(2, minmax(0, 260px)); }
+  .tab {
+    display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-radius: 12px; border: 1px solid var(--borde);
+    background: var(--superficie); color: var(--texto-2); font: inherit; cursor: pointer; text-align: left; white-space: nowrap;
+  }
+  .tab span { font-family: var(--mono); font-size: 13px; color: var(--texto-3); }
+  .tab { min-width: 0; }
+  .tab strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+  .tab[aria-selected="true"] { border-color: var(--amarillo); color: var(--texto); background: color-mix(in srgb, var(--amarillo) 9%, var(--superficie)); }
+  .tab[aria-selected="true"] span { color: var(--amarillo); }
+  html[data-theme="light"] .tab[aria-selected="true"] span { color: var(--texto); }
+  .tabpanel { border: 1px solid var(--borde); border-radius: var(--radio); background: var(--superficie); padding: 32px; display: grid; grid-template-columns: 260px 1fr; gap: 40px; }
+  .tabpanel[hidden] { display: none; }
+  .tabpanel .etapa { color: var(--texto-3); font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .tabpanel h3 { font-size: 30px; margin-top: 6px; }
+  .tabpanel p { color: var(--texto-2); margin: 0 0 14px; }
+  .resultado { margin-top: 18px; padding: 14px 16px; border-left: 3px solid var(--amarillo); background: var(--superficie-2); border-radius: 0 10px 10px 0; font-size: 15px; color: var(--texto-2); }
+  .resultado b { color: var(--texto); }
+  .tabpanel ul { margin: 0; padding-left: 20px; color: var(--texto-2); }
+  .tabpanel li { margin-bottom: 6px; }
+
+  /* Mock de la app */
+  .app-mock { border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; background: var(--superficie); }
+  .app-top { display: flex; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--borde); background: var(--superficie-2); font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .app-top .logo-mini { display: flex; gap: 8px; align-items: center; font-weight: 800; }
+  .app-top .logo-mini svg { width: 18px; height: 18px; }
+  .app-top nav { display: flex; gap: 16px; color: var(--texto-3); }
+  .app-top nav b { color: var(--texto); border-bottom: 2px solid var(--amarillo); padding-bottom: 2px; }
+  .app-cuerpo { padding: 18px; overflow-x: auto; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { border: 1px solid var(--borde); border-radius: 10px; padding: 10px 12px; }
+  .kpi b { display: block; font-size: 22px; line-height: 1.2; }
+  .kpi small { color: var(--texto-3); font-size: 12px; white-space: nowrap; }
+  .kpi.ok b { color: var(--ok); } .kpi.er b { color: var(--error); } .kpi.av b { color: var(--aviso); }
+  table.mini { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.mini th { text-align: left; color: var(--texto-3); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+  table.mini td { padding: 9px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+  table.mini tr:last-child td { border-bottom: 0; }
+  .estado { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .estado::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .estado.ok { color: var(--ok); } .estado.er { color: var(--error); } .estado.cu { color: var(--aviso); }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--borde-fuerte); color: var(--texto-2); }
+  .badge.prod { background: var(--amarillo); color: var(--sobre-amarillo); border-color: var(--amarillo); }
+  .funciones { display: grid; gap: 0; border-top: 1px solid var(--borde); }
+  .funciones[hidden] { display: none; }
+  .funciones div { padding: 16px 0; border-bottom: 1px solid var(--borde); }
+  .funciones strong { display: block; }
+  .funciones span { color: var(--texto-2); font-size: 15.5px; }
+
+  /* Instalación */
+  .comando { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 28px 0 0; padding: 16px 20px; border-radius: 12px; background: var(--bg); border: 1px solid var(--borde-fuerte); font-family: var(--mono); font-size: 15px; }
+  .comando code { white-space: nowrap; overflow-x: auto; }
+  .comando code::before { content: "$ "; color: var(--texto-3); }
+  .copiar { flex: 0 0 auto; }
+
+  /* Alcance */
+  .alcance h3 { white-space: nowrap; }
+  .alcance ul { list-style: none; margin: 16px 0 0; padding: 0; }
+  .alcance li { padding: 12px 0 12px 30px; border-top: 1px solid var(--borde); position: relative; color: var(--texto-2); font-size: 15.5px; }
+  .alcance li::before { position: absolute; left: 0; top: 12px; font-weight: 800; }
+  .alcance .si li::before { content: "✓"; color: var(--ok); }
+  .alcance .no li::before { content: "–"; color: var(--texto-3); }
+  .alcance li b { color: var(--texto); }
+
+  /* Cierre */
+  .cierre { padding: 120px 0; border-bottom: 0; }
+  footer { padding: 28px 0; border-top: 1px solid var(--borde); color: var(--texto-3); font-size: 14px; }
+  footer .contenedor { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+  .aparecer { opacity: 0; transform: translateY(16px); transition: opacity .6s ease, transform .6s ease; }
+  .aparecer.visible { opacity: 1; transform: none; }
+
+  @media (max-width: 1060px) {
+    nav.secciones { display: none; }
+    .recorrido, .dos-col, .tabpanel { grid-template-columns: 1fr; }
+    .g4 { grid-template-columns: repeat(2, 1fr); }
+    .g3 { grid-template-columns: 1fr 1fr; }
+    .tablist.t5 { grid-template-columns: repeat(5, minmax(150px, 1fr)); overflow-x: auto; }
+    .cifras { grid-template-columns: 1fr 1fr; }
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .g4, .g3, .g2 { grid-template-columns: 1fr; }
+    .origen.doble { grid-column: auto; }
+    section { padding: 72px 0; }
+    .tablist.t2 { grid-template-columns: 1fr 1fr; }
+    .tablist.t2 .tab { padding: 14px; }
+    .tablist.t2 .tab span { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; scroll-behavior: auto !important; }
+    .aparecer { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="pi" viewBox="0 0 32 32"><path d="M25.8831 9.75733L26.6368 9.74305C29.6434 9.53393 32 6.55873 32 2.96569V0H5.69818C2.556 0 0 3.04651 0 6.79164V9.74305H11.0574C7.77569 10.0662 5.19178 13.3409 5.19178 17.3331V32H13.4141V9.74305H17.7087V21.7579C17.7087 27.3281 21.457 31.8717 26.1024 32H26.3058H32V22.2522H25.8831V9.75257V9.75733Z" fill="#FFF100"/></symbol>
+</svg>
+
+<header>
+  <div class="contenedor barra">
+    <a class="marca" href="#inicio"><svg><use href="#pi"/></svg><span><b>Pi</b> Consulting</span></a>
+    <nav class="secciones">
+      <a href="#recorrido"><span lang="es">Cómo funciona</span><span lang="en">How it works</span></a>
+      <a href="#calidad"><span lang="es">Calidad</span><span lang="en">Quality</span></a>
+      <a href="#app"><span lang="es">La app</span><span lang="en">The app</span></a>
+      <a href="#instalacion"><span lang="es">Instalación</span><span lang="en">Installation</span></a>
+      <a href="#alcance"><span lang="es">Alcance</span><span lang="en">Scope</span></a>
+    </nav>
+    <div class="controles">
+      <button class="pildora" id="btn-idioma" aria-label="Idioma / Language"><span data-l="es">ES</span><span>|</span><span data-l="en">EN</span></button>
+      <button class="pildora" id="btn-tema"><span lang="es">Tema</span><span lang="en">Theme</span> <span id="icono-tema">☾</span></button>
+    </div>
+  </div>
+</header>
+
+<main id="inicio">
+  <!-- Hero -->
+  <div class="hero">
+    <div class="contenedor">
+      <span class="etiqueta"><span lang="es">Integrador de datos · Microsoft Fabric</span><span lang="en">Data integrator · Microsoft Fabric</span></span>
+      <h1>
+        <span lang="es">Tus orígenes de datos en Fabric, <span class="resaltado">confiables desde la primera carga</span></span>
+        <span lang="en">Your data sources in Fabric, <span class="resaltado">trustworthy from the first load</span></span>
+      </h1>
+      <p class="bajada">
+        <span lang="es">Un pipeline guiado por metadata que lleva tablas y archivos de distintos orígenes a Bronze y Silver, controla cada carga y se opera desde una app. Se instala en tu workspace con un solo comando, y cada tabla nueva se suma desde un formulario, sin escribir otro pipeline.</span>
+        <span lang="en">A metadata-driven pipeline that brings tables and files from many sources into Bronze and Silver, checks every load and is operated from an app. It installs into your workspace with a single command, and each new table is added from a form, without writing another pipeline.</span>
+      </p>
+      <div class="botones">
+        <a class="boton primario" href="#recorrido"><span lang="es">Seguí el recorrido de una tabla</span><span lang="en">Follow a table's journey</span> ↓</a>
+        <a class="boton" href="#instalacion"><span lang="es">Cómo se instala</span><span lang="en">How it installs</span> →</a>
+      </div>
+      <div class="tecnologia">
+        <span lang="es">Construido sobre</span><span lang="en">Built on</span>
+        <span class="chip">Microsoft Fabric</span>
+        <span class="chip">Data Factory</span>
+        <span class="chip">Spark · Delta Lake</span>
+        <span class="chip">Fabric Apps</span>
+      </div>
+      <div class="cifras">
+        <div class="cifra"><b>6</b><span lang="es">tipos de origen disponibles</span><span lang="en">source types available</span></div>
+        <div class="cifra"><b>0</b><span lang="es">diferencias toleradas al conciliar</span><span lang="en">differences tolerated when reconciling</span></div>
+        <div class="cifra"><b>1</b><span lang="es">comando para instalar DEV y PROD</span><span lang="en">command to install DEV and PROD</span></div>
+        <div class="cifra"><b>~19 min</b><span lang="es">instalación completa, medida</span><span lang="en">measured full installation</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recorrido -->
+  <section id="recorrido">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Arquitectura en acción</span><span lang="en">Architecture in action</span></p>
+      <h2><span lang="es">Del origen a Silver, y de vuelta a tu pantalla</span><span lang="en">From source to Silver, and back to your screen</span></h2>
+      <p class="intro"><span lang="es">Seguí una tabla de pedidos desde que alguien la da de alta hasta que su carga queda verificada en el monitoreo. Avanza sola; tocá una capa para verla con calma.</span><span lang="en">Follow an orders table from the moment someone registers it until its load is verified in monitoring. It advances on its own; click a layer to look at it calmly.</span></p>
+
+      <div class="recorrido aparecer">
+        <ol class="capas" id="capas"></ol>
+        <div class="panel" aria-live="polite">
+          <div class="panel-cab">
+            <code id="panel-item"></code>
+            <div class="paso-num"><span id="panel-num"></span><b id="panel-tag"></b></div>
+          </div>
+          <h3 id="panel-titulo"></h3>
+          <p id="panel-texto"></p>
+          <div class="consola" id="panel-consola"></div>
+          <ul class="puntos" id="panel-puntos"></ul>
+          <div class="panel-pie">
+            <button class="nav-btn" id="ant" aria-label="Anterior">←</button>
+            <div class="progreso" id="progreso"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button class="nav-btn" id="sig" aria-label="Siguiente">→</button>
+            <button class="nav-btn" id="pausa" aria-label="Pausar o reanudar">❚❚</button>
+          </div>
+        </div>
+      </div>
+      <div class="leyenda">
+        <span><span lang="es">Recorrido de los datos</span><span lang="en">Data path</span></span>
+        <span class="gris"><span lang="es">Todo corre en tu tenant: metadata, log y datos quedan en tu workspace</span><span lang="en">Everything runs in your tenant: metadata, log and data stay in your workspace</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Orígenes -->
+  <section class="alt" id="origenes">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Orígenes</span><span lang="en">Sources</span></p>
+      <h2><span lang="es">Un extractor por origen, <em>un mismo proceso</em> después</span><span lang="en">One extractor per source, <em>one process</em> after that</span></h2>
+      <p class="intro"><span lang="es">Cada tipo de origen tiene su extractor, que solo deja los datos en staging. Todo lo que pasa después es igual para todos. Sumar un origen nuevo es sumar un extractor, sin tocar lo que ya funciona.</span><span lang="en">Each source type has its own extractor, which only lands data in staging. Everything after that is the same for every source. Adding a new source means adding an extractor, without touching what already works.</span></p>
+      <div class="grilla g4 aparecer">
+        <div class="tarjeta origen"><div class="icono-t">🗄️</div><div><strong>SQL Server</strong><small lang="es">tablas y consultas</small><small lang="en">tables and queries</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">🐘</div><div><strong>PostgreSQL</strong><small lang="es">tablas y consultas</small><small lang="en">tables and queries</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">☁️</div><div><strong>ADLS Gen2</strong><small>JSON · CSV · Parquet</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">📦</div><div><strong>Azure Blob</strong><small>JSON · CSV · Parquet</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">🪣</div><div><strong>Amazon S3</strong><small>JSON · CSV · Parquet</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">📊</div><div><strong>SharePoint</strong><small>CSV · Excel</small></div></div>
+        <div class="tarjeta origen plan doble"><div class="icono-t">🔌</div><div><strong lang="es">APIs REST</strong><strong lang="en">REST APIs</strong><small lang="es">planificado</small><small lang="en">planned</small></div></div>
+      </div>
+
+      <h3 class="subtitulo"><span lang="es">Modos de carga</span><span lang="en">Load modes</span></h3>
+      <div class="grilla g3 modos aparecer">
+        <div class="tarjeta origen"><div class="icono-t">🔄</div><div><strong lang="es">Completa</strong><strong lang="en">Full</strong><small lang="es">reemplaza Silver si el volumen no cae</small><small lang="en">replaces Silver unless volume drops</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">🔗</div><div><strong lang="es">Merge por clave</strong><strong lang="en">Merge by key</strong><small lang="es">actualiza lo que cambió y agrega lo nuevo</small><small lang="en">updates what changed and adds what's new</small></div></div>
+        <div class="tarjeta origen"><div class="icono-t">📈</div><div><strong lang="es">Incremental</strong><strong lang="en">Incremental</strong><small lang="es">sobre merge: por columna o archivos nuevos</small><small lang="en">on merge: by column or by new files</small></div></div>
+      </div>
+      <p class="nota"><span lang="es">La lectura del origen se reintenta dos veces. Es seguro porque solo reescribe staging; Bronze y Silver no se reintentan, para no duplicar corridas.</span><span lang="en">Source reads are retried twice. That is safe because they only rewrite staging; Bronze and Silver are not retried, so runs are never duplicated.</span></p>
+    </div>
+  </section>
+
+  <!-- Calidad -->
+  <section id="calidad">
+    <div class="contenedor dos-col">
+      <div>
+        <p class="sobretitulo"><span lang="es">Calidad verificada</span><span lang="en">Verified quality</span></p>
+        <h2><span lang="es">Si los números no cierran, <em>la carga no pasa</em></span><span lang="en">If the numbers don't add up, <em>the load doesn't pass</em></span></h2>
+        <p class="intro"><span lang="es">Cada capa se concilia contra la anterior. Lo que no se puede resolver solo falla con un mensaje claro: la columna, el problema y ejemplos. Lo dudoso no frena la carga, pero queda como aviso para revisar en la app.</span><span lang="en">Each layer is reconciled against the previous one. Whatever can't be resolved automatically fails with a clear message: the column, the problem and examples. Doubtful cases don't stop the load, but they are flagged as warnings to review in the app.</span></p>
+      </div>
+      <ul class="controles-lista aparecer">
+        <li><span class="check">✓</span><div><strong lang="es">Conciliación con tolerancia cero</strong><strong lang="en">Zero-tolerance reconciliation</strong><span lang="es">Filas leídas, escritas en Bronze y en Silver, en cada corrida.</span><span lang="en">Rows read, written to Bronze and to Silver, on every run.</span></div></li>
+        <li><span class="check">✓</span><div><strong lang="es">Silver tipado</strong><strong lang="en">Typed Silver</strong><span lang="es">En la primera carga infiere fechas, decimales y números guardados como texto; después, Silver manda y un valor que no entra hace fallar la carga.</span><span lang="en">On the first load it infers dates, decimals and numbers stored as text; after that, Silver rules and a value that doesn't fit fails the load.</span></div></li>
+        <li><span class="check">✓</span><div><strong lang="es">Claves únicas y desempate</strong><strong lang="en">Unique keys and tie-breaking</strong><span lang="es">Una clave repetida con valores distintos falla, salvo que se defina qué versión conservar.</span><span lang="en">A repeated key with different values fails, unless you define which version to keep.</span></div></li>
+        <li><span class="check">✓</span><div><strong lang="es">Columnas que dejan de venir</strong><strong lang="en">Columns that stop arriving</strong><span lang="es">Un cambio de estructura en el origen se detecta antes de tocar Silver.</span><span lang="en">A structure change at the source is detected before Silver is touched.</span></div></li>
+        <li><span class="check">✓</span><div><strong lang="es">Caída de volumen</strong><strong lang="en">Volume drop</strong><span lang="es">En cargas completas, si llegan muchas menos filas que en la anterior, se frena antes de reemplazar Silver.</span><span lang="en">On full loads, if far fewer rows arrive than last time, it stops before replacing Silver.</span></div></li>
+        <li><span class="check">✓</span><div><strong lang="es">Log de cada corrida</strong><strong lang="en">Log of every run</strong><span lang="es">Estado, filas, duración, tipos inferidos y avisos, por capa, en tu propio lakehouse.</span><span lang="en">Status, rows, duration, inferred types and warnings, per layer, in your own lakehouse.</span></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- App -->
+  <section class="alt" id="app">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">La app del integrador</span><span lang="en">The integrator app</span></p>
+      <h2><span lang="es">Sin tocar pipelines: <em>alta, carga y monitoreo</em></span><span lang="en">No pipelines to touch: <em>register, load, monitor</em></span></h2>
+      <p class="intro"><span lang="es">Una Fabric App con tu marca, instalada en tu workspace. Los desarrolladores dan de alta y prueban sus tablas en DEV; los administradores deciden qué pasa a PROD y cuándo corre.</span><span lang="en">A Fabric App with your branding, installed in your workspace. Developers register and test their tables in DEV; administrators decide what goes to PROD and when it runs.</span></p>
+
+      <div class="tablist t2" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" aria-controls="app-dev"><span>01</span><strong lang="es">Desarrolladores</strong><strong lang="en">Developers</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="app-adm"><span>02</span><strong lang="es">Administradores</strong><strong lang="en">Administrators</strong></button>
+      </div>
+
+      <div class="dos-col aparecer">
+        <div class="app-mock" aria-hidden="true">
+          <div class="app-top">
+            <span class="logo-mini"><svg><use href="#pi"/></svg><span lang="es">Integrador</span><span lang="en">Integrator</span></span>
+            <nav><b lang="es">Tablas</b><b lang="en">Tables</b><span lang="es">Monitoreo</span><span lang="en">Monitoring</span><span lang="es">Conexiones</span><span lang="en">Connections</span><span lang="es">Ambientes</span><span lang="en">Environments</span></nav>
+          </div>
+          <div class="app-cuerpo">
+            <div class="kpis">
+              <div class="kpi ok"><b>128</b><small>OK</small></div>
+              <div class="kpi er"><b>2</b><small lang="es">Con error</small><small lang="en">Failed</small></div>
+              <div class="kpi"><b>3</b><small lang="es">En curso</small><small lang="en">Running</small></div>
+              <div class="kpi"><b>0</b><small lang="es">Colgadas</small><small lang="en">Stuck</small></div>
+              <div class="kpi av"><b>5</b><small lang="es">Avisos</small><small lang="en">Warnings</small></div>
+            </div>
+            <table class="mini">
+              <thead><tr><th><span lang="es">Destino</span><span lang="en">Target</span></th><th><span lang="es">Origen</span><span lang="en">Source</span></th><th><span lang="es">Última carga</span><span lang="en">Last load</span></th><th>DEV</th><th>PROD</th></tr></thead>
+              <tbody>
+                <tr><td>erp.pedidos</td><td>SQL Server</td><td><span class="estado ok">08:02</span></td><td><span class="badge">DEV</span></td><td><span class="badge prod">PROD</span></td></tr>
+                <tr><td>crm.clientes</td><td>PostgreSQL</td><td><span class="estado ok">08:04</span></td><td><span class="badge">DEV</span></td><td><span class="badge prod">PROD</span></td></tr>
+                <tr><td>web.eventos</td><td>ADLS Gen2</td><td><span class="estado cu"><span lang="es">En curso</span><span lang="en">Running</span></span></td><td><span class="badge">DEV</span></td><td><span class="badge prod">PROD</span></td></tr>
+                <tr><td>fin.presupuesto</td><td>SharePoint</td><td><span class="estado er">07:31</span></td><td><span class="badge">DEV</span></td><td>—</td></tr>
+                <tr><td>prov.tarifas</td><td>Amazon S3</td><td><span class="estado ok">06:15</span></td><td><span class="badge">DEV</span></td><td>—</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="funciones" role="tabpanel" id="app-dev">
+            <div><strong lang="es">Alta guiada</strong><strong lang="en">Guided registration</strong><span lang="es">Origen, conexión, clave, carga completa o incremental y perfil de cómputo. Muestra cómo van a quedar Bronze y Silver antes de guardar.</span><span lang="en">Source, connection, key, full or incremental load and compute profile. Shows how Bronze and Silver will look before saving.</span></div>
+            <div><strong lang="es">Cargar en DEV</strong><strong lang="en">Load in DEV</strong><span lang="es">Lanza la carga desde la tabla y sigue el job hasta que termina.</span><span lang="en">Runs the load from the table and follows the job until it finishes.</span></div>
+            <div><strong lang="es">Historial por corrida</strong><strong lang="en">Per-run history</strong><span lang="es">Bronze y Silver en una fila, con errores, conciliación, tipos a revisar y uso de Spark.</span><span lang="en">Bronze and Silver in one row, with errors, reconciliation, types to review and Spark usage.</span></div>
+            <div><strong lang="es">Solo las mías</strong><strong lang="en">Only mine</strong><span lang="es">Filtros por origen, estado y dueño, que quedan en la URL para compartirlos.</span><span lang="en">Filters by source, status and owner, kept in the URL so they can be shared.</span></div>
+          </div>
+          <div class="funciones" role="tabpanel" id="app-adm" hidden>
+            <div><strong lang="es">Habilitar en PROD y horarios</strong><strong lang="en">Enable in PROD and schedules</strong><span lang="es">Promueve una tabla probada y elige a qué horas corre; la programación de Fabric se actualiza sola.</span><span lang="en">Promotes a tested table and picks the hours it runs; the Fabric schedule updates itself.</span></div>
+            <div><strong lang="es">Monitoreo de DEV y PROD</strong><strong lang="en">DEV and PROD monitoring</strong><span lang="es">Tablas con error, sin carga reciente, corridas colgadas y avisos, en ventanas de 24 h, 7 o 30 días.</span><span lang="en">Tables with errors, without a recent load, stuck runs and warnings, over 24 h, 7 or 30 day windows.</span></div>
+            <div><strong lang="es">Cómputo sugerido</strong><strong lang="en">Suggested compute</strong><span lang="es">Propone el perfil de Spark de cada tabla según su uso real.</span><span lang="en">Suggests each table's Spark profile based on its actual usage.</span></div>
+            <div><strong lang="es">Conexiones, orígenes y ambientes</strong><strong lang="en">Connections, sources and environments</strong><span lang="es">Administra las conexiones por ambiente y verifica o cambia la identidad de servicio que ejecuta las cargas.</span><span lang="en">Manages connections per environment and checks or changes the service identity that runs the loads.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Instalación -->
+  <section id="instalacion">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Instalación</span><span lang="en">Installation</span></p>
+      <h2><span lang="es">Un comando, <em>un plan que revisás</em> y una prueba al final</span><span lang="en">One command, <em>a plan you review</em> and a test at the end</span></h2>
+      <p class="intro"><span lang="es">El instalador abre un formulario en el navegador. No hace falta clonar nada, solo Node.js. Nada se crea hasta que apruebes el plan, y nunca borra ni pisa lo que ya existe en tu workspace.</span><span lang="en">The installer opens a form in the browser. Nothing to clone, only Node.js. Nothing is created until you approve the plan, and it never deletes or overwrites what already exists in your workspace.</span></p>
+
+      <div class="tablist t5" role="tablist">
+        <button class="tab" role="tab" aria-selected="true" aria-controls="i1"><span>01</span><strong lang="es">Requisitos</strong><strong lang="en">Prerequisites</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i2"><span>02</span><strong lang="es">Configurar</strong><strong lang="en">Configure</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i3"><span>03</span><strong lang="es">Plan</strong><strong lang="en">Plan</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i4"><span>04</span><strong lang="es">Instalar</strong><strong lang="en">Install</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i5"><span>05</span><strong lang="es">Probar</strong><strong lang="en">Test</strong></button>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="i1">
+        <div><span class="etapa"><span lang="es">Etapa 01</span><span lang="en">Stage 01</span></span><h3><span lang="es">Requisitos</span><span lang="en">Prerequisites</span></h3></div>
+        <div>
+          <p lang="es">Lo que requiere permisos que el instalador no debe tener lo prepara antes un administrador. El instalador muestra la lista con el porqué de cada punto.</p>
+          <p lang="en">Anything that needs permissions the installer shouldn't have is prepared beforehand by an administrator. The installer shows the checklist with the reason for each item.</p>
+          <ul lang="es"><li>Un service principal que publica y ejecuta los pipelines, con sus secretos en un Key Vault.</li><li>Las conexiones de Fabric, con permiso de uso para ese service principal.</li><li>Rol Admin en el workspace para quien instala.</li></ul>
+          <ul lang="en"><li>A service principal that publishes and runs the pipelines, with its secrets in a Key Vault.</li><li>The Fabric connections, with usage permission for that service principal.</li><li>Admin role on the workspace for the person installing.</li></ul>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">las cargas no dependen de la cuenta de ninguna persona.</span><span lang="en">loads don't depend on anyone's personal account.</span></div>
+        </div>
+      </div>
+      <div class="tabpanel" role="tabpanel" id="i2" hidden>
+        <div><span class="etapa"><span lang="es">Etapa 02</span><span lang="en">Stage 02</span></span><h3><span lang="es">Configurar</span><span lang="en">Configure</span></h3></div>
+        <div>
+          <p lang="es">Desplegables con tus workspaces, lakehouses y conexiones. Elegís si instalás solo producción, solo desarrollo o los dos en una corrida, y la marca de la app con una vista previa.</p>
+          <p lang="en">Drop-downs with your workspaces, lakehouses and connections. You choose production only, development only or both in a single run, and the app's branding with a live preview.</p>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">una configuración guardada para actualizar después con el mismo comando.</span><span lang="en">a saved configuration to update later with the same command.</span></div>
+        </div>
+      </div>
+      <div class="tabpanel" role="tabpanel" id="i3" hidden>
+        <div><span class="etapa"><span lang="es">Etapa 03</span><span lang="en">Stage 03</span></span><h3><span lang="es">Plan</span><span lang="en">Plan</span></h3></div>
+        <div>
+          <p lang="es">Compara lo que hay en tu workspace con lo que se va a instalar y prueba de verdad las conexiones. Cada elemento queda como crear, actualizar, usar existente o conflicto. Si hay un conflicto, se detiene.</p>
+          <p lang="en">It compares what is in your workspace with what will be installed and actually tests the connections. Each item is marked create, update, use existing or conflict. If there is a conflict, it stops.</p>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">sabés qué va a cambiar y cuánto va a tardar antes de aprobar.</span><span lang="en">you know what will change and how long it will take before approving.</span></div>
+        </div>
+      </div>
+      <div class="tabpanel" role="tabpanel" id="i4" hidden>
+        <div><span class="etapa"><span lang="es">Etapa 04</span><span lang="en">Stage 04</span></span><h3><span lang="es">Instalar</span><span lang="en">Install</span></h3></div>
+        <div>
+          <p lang="es">Publica el integrador ordenado en carpetas, despliega la app con tus administradores y tu marca, y la enlaza con el integrador y sus ambientes. El progreso se ve en vivo.</p>
+          <p lang="en">Publishes the integrator organized in folders, deploys the app with your administrators and branding, and links it to the integrator and its environments. Progress is shown live.</p>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">integrador y app listos en unos 19 minutos (medido en una capacidad F32). Una actualización tarda unos 10.</span><span lang="en">integrator and app ready in about 19 minutes (measured on an F32 capacity). An update takes about 10.</span></div>
+        </div>
+      </div>
+      <div class="tabpanel" role="tabpanel" id="i5" hidden>
+        <div><span class="etapa"><span lang="es">Etapa 05</span><span lang="en">Stage 05</span></span><h3><span lang="es">Probar</span><span lang="en">Test</span></h3></div>
+        <div>
+          <p lang="es">Corre el mantenimiento en simulación como prueba de punta a punta. Si algo falla, la instalación no se pierde: se ve el motivo y se repite solo la prueba.</p>
+          <p lang="en">Runs maintenance in simulation mode as an end-to-end test. If something fails, the installation isn't lost: you see why and rerun just the test.</p>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">evidencia de que funciona en tu tenant, no solo de que se instaló.</span><span lang="en">evidence that it works in your tenant, not just that it was installed.</span></div>
+        </div>
+      </div>
+
+      <div class="comando aparecer"><code>npx -y github:PiConsulting/integrador-fabric-v2</code><button class="pildora copiar" id="copiar"><span lang="es">Copiar</span><span lang="en">Copy</span></button></div>
+    </div>
+  </section>
+
+  <!-- Operación -->
+  <section class="alt" id="operacion">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Operación</span><span lang="en">Operations</span></p>
+      <h2><span lang="es">Pensado para correr todos los días, <em>no solo para la demo</em></span><span lang="en">Built to run every day, <em>not just for the demo</em></span></h2>
+      <p class="intro"><span lang="es">Lo que hace falta para que la plataforma siga sana cuando pasa de diez a cientos de tablas.</span><span lang="en">What it takes for the platform to stay healthy as it grows from ten to hundreds of tables.</span></p>
+      <div class="grilla g3 aparecer">
+        <div class="tarjeta"><div class="icono-t">🔑</div><h3><span lang="es">Identidades de servicio</span><span lang="en">Service identities</span></h3><p lang="es">Las cargas corren con un service principal, no con la cuenta de una persona. Se verifica y se cambia desde la app.</p><p lang="en">Loads run with a service principal, not a person's account. It's checked and changed from the app.</p></div>
+        <div class="tarjeta"><div class="icono-t">🔀</div><h3><span lang="es">DEV y PROD separados</span><span lang="en">Separate DEV and PROD</span></h3><p lang="es">Cada ambiente en su workspace. Una tabla se prueba en DEV y un administrador la habilita en PROD.</p><p lang="en">Each environment in its own workspace. A table is tested in DEV and an administrator enables it in PROD.</p></div>
+        <div class="tarjeta"><div class="icono-t">⚙️</div><h3><span lang="es">Perfiles de cómputo</span><span lang="en">Compute profiles</span></h3><p lang="es">Cada tabla usa el tamaño de Spark que necesita (small, medium o large); el instalador adapta los pools a tu capacidad, desde F2.</p><p lang="en">Each table uses the Spark size it needs (small, medium or large); the installer adapts the pools to your capacity, from F2 up.</p></div>
+        <div class="tarjeta"><div class="icono-t">🧹</div><h3><span lang="es">Mantenimiento diario</span><span lang="en">Daily maintenance</span></h3><p lang="es">Compacta y limpia las tablas Delta, aplica la retención de Bronze y recalcula el perfil sugerido. Se puede correr en simulación.</p><p lang="en">Compacts and cleans Delta tables, applies Bronze retention and recomputes the suggested profile. It can run in simulation mode.</p></div>
+        <div class="tarjeta"><div class="icono-t">⏱️</div><h3><span lang="es">Cargas superpuestas</span><span lang="en">Overlapping loads</span></h3><p lang="es">Si una tabla todavía está cargando cuando le toca de nuevo, la corrida nueva la omite y deja un aviso, para que no se pisen.</p><p lang="en">If a table is still loading when its next turn comes, the new run skips it and leaves a warning, so they never collide.</p></div>
+        <div class="tarjeta"><div class="icono-t">🏷️</div><h3><span lang="es">Versiones publicadas</span><span lang="en">Published versions</span></h3><p lang="es">Cada versión se publica en GitHub. Actualizar es correr el mismo comando y elegir la instalación.</p><p lang="en">Each version is published on GitHub. Updating means running the same command and choosing the installation.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Alcance -->
+  <section id="alcance">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Alcance</span><span lang="en">Scope</span></p>
+      <h2><span lang="es">¿Cuándo conviene <em>un integrador en vez de pipelines a medida?</em></span><span lang="en">When does <em>an integrator beat custom pipelines?</em></span></h2>
+      <p class="intro"><span lang="es">Para dos o tres tablas, un pipeline hecho a mano puede alcanzar. Cuando las tablas se multiplican, el costo está en mantener cada una distinta.</span><span lang="en">For two or three tables, a hand-built pipeline may be enough. As tables multiply, the cost lies in keeping each one different.</span></p>
+      <div class="grilla g2 alcance aparecer">
+        <div class="tarjeta si">
+          <h3><span lang="es">Conviene si…</span><span lang="en">It fits if…</span></h3>
+          <ul lang="es">
+            <li><b>Tenés muchas tablas</b> de varios orígenes que siguen el mismo patrón.</li>
+            <li><b>Querés un estándar</b> de capas Bronze y Silver, con nombres y tipos consistentes.</li>
+            <li><b>Necesitás trazabilidad:</b> qué se cargó, cuándo y si cerró.</li>
+            <li><b>Varios equipos</b> dan de alta tablas y alguien tiene que decidir qué llega a producción.</li>
+          </ul>
+          <ul lang="en">
+            <li><b>You have many tables</b> from several sources that follow the same pattern.</li>
+            <li><b>You want a standard</b> Bronze and Silver layering, with consistent names and types.</li>
+            <li><b>You need traceability:</b> what was loaded, when, and whether it reconciled.</li>
+            <li><b>Several teams</b> register tables and someone has to decide what reaches production.</li>
+          </ul>
+        </div>
+        <div class="tarjeta no">
+          <h3><span lang="es">Hoy no incluye</span><span lang="en">Not included today</span></h3>
+          <ul lang="es">
+            <li><b>La capa Gold:</b> el modelado de negocio sigue siendo propio de cada caso.</li>
+            <li><b>Tiempo real:</b> las cargas son por lotes, según horario.</li>
+            <li><b>APIs REST como origen:</b> están planificadas, todavía no disponibles.</li>
+          </ul>
+          <ul lang="en">
+            <li><b>The Gold layer:</b> business modeling remains specific to each case.</li>
+            <li><b>Real time:</b> loads are batch, on a schedule.</li>
+            <li><b>REST APIs as a source:</b> planned, not yet available.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Cierre -->
+  <section class="cierre">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Integrador de datos para Microsoft Fabric</span><span lang="en">Data integrator for Microsoft Fabric</span></p>
+      <h2><span lang="es">Menos pipelines para mantener. <em>Más datos en los que confiar.</em></span><span lang="en">Fewer pipelines to maintain. <em>More data you can trust.</em></span></h2>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="contenedor">
+    <span>© 2026 Pi Consulting. <span lang="es">Todos los derechos reservados.</span><span lang="en">All rights reserved.</span></span>
+    <span>Microsoft Fabric <span lang="es">es una marca de Microsoft.</span><span lang="en">is a trademark of Microsoft.</span></span>
+  </div>
+</footer>
+
+<script>
+  const PASOS = [
+    {
+      icono: "✎", item: "APP / INTEGRADOR", quien: "App",
+      es: { t: "Alta en la app", s: "Formulario guiado", tag: "Alta",
+        h: "Alguien da de alta la tabla, sin escribir un pipeline.",
+        p: "Elige el origen, la conexión, la clave y el tipo de carga. La app valida la configuración y muestra cómo van a quedar Bronze y Silver.",
+        c: '<span class="c">origen </span>  SQL Server · ERP\n<span class="c">tabla  </span>  dbo.Pedidos\n<span class="c">clave  </span>  id_pedido\n<span class="c">carga  </span>  incremental por fecha_modificacion\n<span class="c">destino</span>  <span class="am">lh_silver.erp.pedidos</span>',
+        pts: ["Validación al guardar", "Activa en DEV", "Sin código"] },
+      en: { t: "Registered in the app", s: "Guided form", tag: "Register",
+        h: "Someone registers the table, without writing a pipeline.",
+        p: "They pick the source, connection, key and load type. The app validates the configuration and shows how Bronze and Silver will look.",
+        c: '<span class="c">source</span>  SQL Server · ERP\n<span class="c">table </span>  dbo.Pedidos\n<span class="c">key   </span>  id_pedido\n<span class="c">load  </span>  incremental by fecha_modificacion\n<span class="c">target</span>  <span class="am">lh_silver.erp.pedidos</span>',
+        pts: ["Validated on save", "Active in DEV", "No code"] }
+    },
+    {
+      icono: "◷", item: "PL_INT_ORQUESTADOR", quien: "Pipeline",
+      es: { t: "Orquestación", s: "Metadata y horarios", tag: "Orquestar",
+        h: "El orquestador arma el lote de esta hora.",
+        p: "Lee la metadata, toma las tablas que corresponden a esta hora y lanza cada una con su perfil de cómputo. Si una tabla todavía está cargando, la omite y deja un aviso.",
+        c: '<span class="c">08:00 </span>  42 tablas programadas\n        <span class="ok">41 a cargar</span> · <span class="av">1 todavía en curso, omitida</span>\n<span class="c">perfil</span>  small ×30 · medium ×10 · large ×1',
+        pts: ["Horarios por tabla", "Perfiles de Spark", "Sin cargas pisadas"] },
+      en: { t: "Orchestration", s: "Metadata and schedules", tag: "Orchestrate",
+        h: "The orchestrator builds this hour's batch.",
+        p: "It reads the metadata, picks the tables due this hour and launches each one with its compute profile. If a table is still loading, it skips it and leaves a warning.",
+        c: '<span class="c">08:00  </span>  42 tables scheduled\n         <span class="ok">41 to load</span> · <span class="av">1 still running, skipped</span>\n<span class="c">profile</span>  small ×30 · medium ×10 · large ×1',
+        pts: ["Per-table schedules", "Spark profiles", "No overlapping loads"] }
+    },
+    {
+      icono: "⇣", item: "PL_INT_EXT_SQLSERVER", quien: "Extractor",
+      es: { t: "Extracción", s: "Un extractor por origen", tag: "Extraer",
+        h: "El extractor lee solo lo nuevo y lo deja en staging.",
+        p: "Aplica la marca de agua de la última carga exitosa. Si el origen falla, reintenta dos veces; es seguro porque solo reescribe staging.",
+        c: '<span class="c">desde  </span>  fecha_modificacion > 2026-12-01 03:00\n<span class="c">leídas </span>  12.408 filas\n<span class="c">destino</span>  lh_bronze.stg.erp_pedidos  <span class="ok">✓</span>',
+        pts: ["Marca de agua", "2 reintentos", "No toca Bronze ni Silver"] },
+      en: { t: "Extraction", s: "One extractor per source", tag: "Extract",
+        h: "The extractor reads only what's new and lands it in staging.",
+        p: "It applies the watermark from the last successful load. If the source fails, it retries twice; that's safe because it only rewrites staging.",
+        c: '<span class="c">since </span>  fecha_modificacion > 2026-12-01 03:00\n<span class="c">read  </span>  12,408 rows\n<span class="c">target</span>  lh_bronze.stg.erp_pedidos  <span class="ok">✓</span>',
+        pts: ["Watermark", "2 retries", "Doesn't touch Bronze or Silver"] }
+    },
+    {
+      icono: "▤", item: "LH_BRONZE", quien: "Bronze",
+      es: { t: "Bronze", s: "Tal cual llega, con auditoría", tag: "Bronze",
+        h: "Se agrega a Bronze tal cual llegó, con columnas de auditoría.",
+        p: "Bronze guarda cada carga sin transformar y conserva una ventana de historia (7 días por defecto, siempre con la última carga) para poder reconstruir Silver. Las filas escritas se concilian contra las leídas.",
+        c: '<span class="c">modo        </span>  append, particionado por _fecha_proceso\n<span class="c">auditoría   </span>  _fecha_carga · _run_id · _id_ejecucion\n<span class="c">conciliación</span>  12.408 leídas = 12.408 escritas  <span class="ok">✓</span>',
+        pts: ["Sin transformar", "Auditoría", "Tolerancia cero"] },
+      en: { t: "Bronze", s: "As it arrives, with audit", tag: "Bronze",
+        h: "Appended to Bronze exactly as it arrived, with audit columns.",
+        p: "Bronze stores each load untransformed and keeps a history window (7 days by default, always including the last load) so Silver can be rebuilt. Written rows are reconciled against rows read.",
+        c: '<span class="c">mode          </span>  append, partitioned by _fecha_proceso\n<span class="c">audit         </span>  _fecha_carga · _run_id · _id_ejecucion\n<span class="c">reconciliation</span>  12,408 read = 12,408 written  <span class="ok">✓</span>',
+        pts: ["Untransformed", "Audit columns", "Zero tolerance"] }
+    },
+    {
+      icono: "◆", item: "LH_SILVER", quien: "Silver",
+      es: { t: "Silver", s: "Tipado, sin duplicados, conciliado", tag: "Silver",
+        h: "Silver queda tipado, sin duplicados y conciliado.",
+        p: "Convierte a los tipos de Silver, deduplica por clave y hace merge. Si un valor no entra en su tipo o una columna dejó de venir, falla con la columna y ejemplos.",
+        c: '<span class="c">merge       </span>  por id_pedido · 11.870 actualizadas · 538 nuevas\n<span class="c">tipos       </span>  fecha_pedido → date · importe → decimal(18,4)\n<span class="c">conciliación</span>  0 diferencias  <span class="ok">✓</span>',
+        pts: ["Tipos estrictos", "Clave única", "Columnas controladas"] },
+      en: { t: "Silver", s: "Typed, deduplicated, reconciled", tag: "Silver",
+        h: "Silver ends up typed, deduplicated and reconciled.",
+        p: "It casts to Silver's types, deduplicates by key and merges. If a value doesn't fit its type or a column stopped arriving, it fails with the column and examples.",
+        c: '<span class="c">merge         </span>  on id_pedido · 11,870 updated · 538 new\n<span class="c">types         </span>  fecha_pedido → date · importe → decimal(18,4)\n<span class="c">reconciliation</span>  0 differences  <span class="ok">✓</span>',
+        pts: ["Strict types", "Unique key", "Controlled columns"] }
+    },
+    {
+      icono: "▣", item: "APP / MONITOREO", quien: "App",
+      es: { t: "Log y monitoreo", s: "Cada corrida, a la vista", tag: "Monitorear",
+        h: "La corrida queda en el log y a la vista en la app.",
+        p: "Estado, filas, duración y avisos por capa. El monitoreo muestra lo que necesita atención: errores, tablas sin carga reciente, corridas colgadas y caídas de volumen.",
+        c: '<span class="ok">OK   </span>  erp.pedidos · 3 min 12 s\n<span class="c">filas</span>  12.408 → Bronze → Silver\n<span class="av">aviso</span>  1 columna a revisar: observaciones (sin valores)',
+        pts: ["Log en tu lakehouse", "DEV y PROD", "Avisos accionables"] },
+      en: { t: "Log and monitoring", s: "Every run, visible", tag: "Monitor",
+        h: "The run is recorded in the log and shown in the app.",
+        p: "Status, rows, duration and warnings per layer. Monitoring shows what needs attention: errors, tables without a recent load, stuck runs and volume drops.",
+        c: '<span class="ok">OK     </span>  erp.pedidos · 3 min 12 s\n<span class="c">rows   </span>  12,408 → Bronze → Silver\n<span class="av">warning</span>  1 column to review: observaciones (no values)',
+        pts: ["Log in your lakehouse", "DEV and PROD", "Actionable warnings"] }
+    }
+  ];
+
+  const $ = s => document.querySelector(s);
+  const idioma = () => document.documentElement.lang === "en" ? "en" : "es";
+  let actual = 0, auto = true, timer = null;
+
+  function dibujarCapas() {
+    const l = idioma();
+    $("#capas").innerHTML = PASOS.map((p, i) => `
+      <li class="capa${i === actual ? " actual" : ""}${i < actual ? " hecha" : ""}">
+        <button data-i="${i}" aria-current="${i === actual ? "step" : "false"}">
+          <span class="icono">${p.icono}</span>
+          <span class="txt"><strong>${p[l].t}</strong><small>${p[l].s}</small></span>
+          <span class="quien">${p.quien}</span>
+        </button>
+      </li>`).join("");
+    $("#capas").style.setProperty("--avance", actual / (PASOS.length - 1));
+    medirLinea();
+  }
+
+  // La línea va del centro del primer círculo al centro del último
+  function medirLinea() {
+    const bs = $("#capas").querySelectorAll("button");
+    if (!bs.length) return;
+    const centro = b => b.offsetTop + b.offsetHeight / 2;
+    const ini = centro(bs[0]);
+    $("#capas").style.setProperty("--ini", ini + "px");
+    $("#capas").style.setProperty("--largo", (centro(bs[bs.length - 1]) - ini) + "px");
+  }
+  addEventListener("resize", medirLinea);
+  if (document.fonts) document.fonts.ready.then(medirLinea);
+
+  function mostrar(i) {
+    actual = (i + PASOS.length) % PASOS.length;
+    const p = PASOS[actual], d = p[idioma()];
+    dibujarCapas();
+    $("#panel-item").textContent = p.item;
+    $("#panel-num").textContent = `${String(actual + 1).padStart(2, "0")} / ${String(PASOS.length).padStart(2, "0")}`;
+    $("#panel-tag").textContent = d.tag;
+    $("#panel-titulo").textContent = d.h;
+    $("#panel-texto").textContent = d.p;
+    $("#panel-consola").innerHTML = d.c;
+    $("#panel-puntos").innerHTML = d.pts.map(x => `<li>${x}</li>`).join("");
+    document.querySelectorAll("#progreso i").forEach((b, k) => b.classList.toggle("on", k <= actual));
+  }
+
+  function programar() {
+    clearInterval(timer); timer = null;
+    if (auto) timer = setInterval(() => mostrar(actual + 1), 5500);
+    $("#pausa").textContent = auto ? "❚❚" : "▶";
+  }
+  function manual(i) { auto = false; programar(); mostrar(i); }
+
+  $("#capas").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) manual(+b.dataset.i); });
+  $("#ant").onclick = () => manual(actual - 1);
+  $("#sig").onclick = () => manual(actual + 1);
+  $("#pausa").onclick = () => { auto = !auto; programar(); };
+
+  document.querySelectorAll('[role="tablist"]').forEach(lista => {
+    const tabs = [...lista.querySelectorAll('[role="tab"]')];
+    const elegir = t => tabs.forEach(x => {
+      const on = x === t;
+      x.setAttribute("aria-selected", on);
+      document.getElementById(x.getAttribute("aria-controls")).hidden = !on;
+    });
+    tabs.forEach((t, k) => {
+      t.onclick = () => elegir(t);
+      t.onkeydown = e => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        const n = tabs[(k + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+        n.focus(); elegir(n);
+      };
+    });
+  });
+
+  function marcarIdioma() {
+    document.querySelectorAll("#btn-idioma [data-l]").forEach(s => s.classList.toggle("activo", s.dataset.l === idioma()));
+    document.title = idioma() === "en"
+      ? "Data integrator for Microsoft Fabric | Pi Consulting"
+      : "Integrador de datos para Microsoft Fabric | Pi Consulting";
+  }
+  $("#btn-idioma").onclick = () => {
+    const n = idioma() === "es" ? "en" : "es";
+    document.documentElement.lang = n; localStorage.setItem("int-lang", n);
+    marcarIdioma(); mostrar(actual);
+  };
+  function marcarTema() { $("#icono-tema").textContent = document.documentElement.dataset.theme === "light" ? "☀" : "☾"; }
+  $("#btn-tema").onclick = () => {
+    const n = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = n; localStorage.setItem("int-tema", n); marcarTema();
+  };
+
+  $("#copiar").onclick = async () => {
+    try { await navigator.clipboard.writeText("npx -y github:PiConsulting/integrador-fabric-v2"); } catch (e) {}
+    const b = $("#copiar"), prev = b.innerHTML;
+    b.innerHTML = '<span lang="es">Copiado ✓</span><span lang="en">Copied ✓</span>';
+    setTimeout(() => { b.innerHTML = prev; }, 1600);
+  };
+
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) auto = false;
+  const obs = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add("visible"); obs.unobserve(e.target); }
+  }), { threshold: .12 });
+  document.querySelectorAll(".aparecer").forEach(el => obs.observe(el));
+  // El recorrido automático arranca recién cuando la sección se ve
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && auto && !timer) programar(); }, { threshold: .4 }).observe($(".recorrido"));
+
+  marcarIdioma(); marcarTema(); mostrar(0);
+  $("#pausa").textContent = auto ? "❚❚" : "▶";
+</script>
+</body>
+</html>
