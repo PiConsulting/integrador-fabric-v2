@@ -144,26 +144,27 @@
   /* Recorrido */
   .recorrido { display: grid; grid-template-columns: 410px 1fr; gap: 24px; }
   .recorrido > *, .dos-col > *, .tabpanel > *, .capas > li { min-width: 0; }
-  .capas { list-style: none; margin: 0; padding: 0 0 0 26px; position: relative; display: grid; gap: 10px; }
-  .capas::before { content: ""; position: absolute; left: 8px; top: var(--ini, 30px); height: var(--largo, 0); width: 2px; background: var(--borde-fuerte); }
-  .capas::after {
-    content: ""; position: absolute; left: 8px; top: var(--ini, 30px); width: 2px; background: var(--amarillo);
-    height: calc(var(--largo, 0px) * var(--avance, 0)); transition: height .5s ease;
+  /* Línea y círculos comparten origen (borde izquierdo de .capas) y eje (--eje), centrados con translate */
+  .capas { --eje: 9px; list-style: none; margin: 0; padding: 0; position: relative; display: grid; gap: 10px; }
+  .capas::before, .capas::after {
+    content: ""; position: absolute; left: var(--eje); top: var(--ini, 30px); width: 2px; transform: translateX(-50%);
   }
+  .capas::before { height: var(--largo, 0); background: var(--borde-fuerte); }
+  .capas::after { height: calc(var(--largo, 0px) * var(--avance, 0)); background: var(--amarillo); transition: height .5s ease; }
+  .capa { position: relative; padding-left: 26px; }
+  .capa::before {
+    content: ""; position: absolute; left: var(--eje); top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%);
+    border-radius: 50%; background: var(--bg); border: 2px solid var(--borde-fuerte); z-index: 1; transition: background .2s, border-color .2s, box-shadow .2s;
+  }
+  .capa.hecha::before { background: var(--amarillo); border-color: var(--amarillo); }
+  .capa.actual::before { background: var(--amarillo); border-color: var(--amarillo); box-shadow: 0 0 0 6px color-mix(in srgb, var(--amarillo) 22%, transparent); }
   .capa button {
-    position: relative; width: 100%; display: flex; align-items: center; gap: 14px; text-align: left;
+    width: 100%; display: flex; align-items: center; gap: 14px; text-align: left;
     padding: 14px 16px; border-radius: 12px; border: 1px solid var(--borde); background: var(--superficie);
     color: var(--texto); font: inherit; cursor: pointer; transition: border-color .2s, background .2s;
   }
-  /* centro del círculo = centro de la línea (x = 9px dentro de .capas) */
-  .capa button::before {
-    content: ""; position: absolute; left: -24px; top: 50%; width: 14px; height: 14px; margin-top: -7px;
-    border-radius: 50%; background: var(--bg); border: 2px solid var(--borde-fuerte); z-index: 1; transition: .2s;
-  }
-  .capa.hecha button::before { background: var(--amarillo); border-color: var(--amarillo); }
   .capa.actual button { border-color: var(--amarillo); background: color-mix(in srgb, var(--amarillo) 9%, var(--superficie)); }
-  .capa.actual button::before { background: var(--amarillo); border-color: var(--amarillo); box-shadow: 0 0 0 6px color-mix(in srgb, var(--amarillo) 22%, transparent); }
-  .capa .icono { flex: 0 0 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: var(--superficie-2); border: 1px solid var(--borde); font-size: 16px; }
+  .capa .icono { flex: 0 0 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; background: var(--superficie-2); border: 1px solid var(--borde); font-size: 16px; }
   .capa .txt { flex: 1; min-width: 0; }
   .capa strong { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .capa small { display: block; color: var(--texto-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -652,7 +653,7 @@
 <script>
   const PASOS = [
     {
-      icono: "✎", item: "APP / INTEGRADOR", quien: "App",
+      icono: "📝", item: "APP / INTEGRADOR", quien: "App",
       es: { t: "Alta en la app", s: "Formulario guiado", tag: "Alta",
         h: "Alguien da de alta la tabla, sin escribir un pipeline.",
         p: "Elige el origen, la conexión, la clave y el tipo de carga. La app valida la configuración y muestra cómo van a quedar Bronze y Silver.",
@@ -665,7 +666,7 @@
         pts: ["Validated on save", "Active in DEV", "No code"] }
     },
     {
-      icono: "◷", item: "PL_INT_ORQUESTADOR", quien: "Pipeline",
+      icono: "🗓️", item: "PL_INT_ORQUESTADOR", quien: "Pipeline",
       es: { t: "Orquestación", s: "Metadata y horarios", tag: "Orquestar",
         h: "El orquestador arma el lote de esta hora.",
         p: "Lee la metadata, toma las tablas que corresponden a esta hora y lanza cada una con su perfil de cómputo. Si una tabla todavía está cargando, la omite y deja un aviso.",
@@ -678,7 +679,7 @@
         pts: ["Per-table schedules", "Spark profiles", "No overlapping loads"] }
     },
     {
-      icono: "⇣", item: "PL_INT_EXT_SQLSERVER", quien: "Extractor",
+      icono: "📥", item: "PL_INT_EXT_SQLSERVER", quien: "Extractor",
       es: { t: "Extracción", s: "Un extractor por origen", tag: "Extraer",
         h: "El extractor lee solo lo nuevo y lo deja en staging.",
         p: "Aplica la marca de agua de la última carga exitosa. Si el origen falla, reintenta dos veces; es seguro porque solo reescribe staging.",
@@ -691,7 +692,7 @@
         pts: ["Watermark", "2 retries", "Doesn't touch Bronze or Silver"] }
     },
     {
-      icono: "▤", item: "LH_BRONZE", quien: "Bronze",
+      icono: "🥉", item: "LH_BRONZE", quien: "Bronze",
       es: { t: "Bronze", s: "Tal cual llega, con auditoría", tag: "Bronze",
         h: "Se agrega a Bronze tal cual llegó, con columnas de auditoría.",
         p: "Bronze guarda cada carga sin transformar y conserva una ventana de historia (7 días por defecto, siempre con la última carga) para poder reconstruir Silver. Las filas escritas se concilian contra las leídas.",
@@ -704,7 +705,7 @@
         pts: ["Untransformed", "Audit columns", "Zero tolerance"] }
     },
     {
-      icono: "◆", item: "LH_SILVER", quien: "Silver",
+      icono: "🥈", item: "LH_SILVER", quien: "Silver",
       es: { t: "Silver", s: "Tipado, sin duplicados, conciliado", tag: "Silver",
         h: "Silver queda tipado, sin duplicados y conciliado.",
         p: "Convierte a los tipos de Silver, deduplica por clave y hace merge. Si un valor no entra en su tipo o una columna dejó de venir, falla con la columna y ejemplos.",
@@ -717,7 +718,7 @@
         pts: ["Strict types", "Unique key", "Controlled columns"] }
     },
     {
-      icono: "▣", item: "APP / MONITOREO", quien: "App",
+      icono: "🖥️", item: "APP / MONITOREO", quien: "App",
       es: { t: "Log y monitoreo", s: "Cada corrida, a la vista", tag: "Monitorear",
         h: "La corrida queda en el log y a la vista en la app.",
         p: "Estado, filas, duración y avisos por capa. El monitoreo muestra lo que necesita atención: errores, tablas sin carga reciente, corridas colgadas y caídas de volumen.",
@@ -751,7 +752,7 @@
 
   // La línea va del centro del primer círculo al centro del último
   function medirLinea() {
-    const bs = $("#capas").querySelectorAll("button");
+    const bs = $("#capas").querySelectorAll("li");
     if (!bs.length) return;
     const centro = b => b.offsetTop + b.offsetHeight / 2;
     const ini = centro(bs[0]);
