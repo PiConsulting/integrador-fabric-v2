@@ -186,6 +186,9 @@ details.extra[open] summary { margin-bottom: 14px; }
 .req-titulo { font-weight: 700; margin-bottom: 4px; }
 .req-texto { font-size: 0.86rem; color: var(--apagado); margin-top: 2px; }
 .req-texto b { color: var(--texto); font-weight: 600; }
+.req-grupo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 0 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+.req-grupo h2 { margin: 0; }
+.req-nota { margin: 14px 0 2px; }
 
 /* Vista previa de la marca: reproduce la cabecera de la app (Layout.tsx) con las mismas mezclas de color que main.css. */
 .vp-marco { margin: 4px 0 18px; }

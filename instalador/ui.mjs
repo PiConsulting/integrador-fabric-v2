@@ -156,7 +156,7 @@ const rutas = {
   },
 
   'POST /api/aplicar': async (cuerpo) => {
-    if (ejecucion.fase !== 'plan_listo') throw new Error('Primero hay que correr un plan sin conflictos.');
+    if (ejecucion.fase !== 'plan_listo') throw new Error('Primero hay que correr una revisión sin conflictos.');
     void correr('aplicando', async () => {
       const resumen = await aplicar(ejecucion.ctx, ejecucion.plId, { prueba: cuerpo.prueba ? true : undefined });
       ejecucion.fase = 'listo';

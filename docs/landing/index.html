@@ -231,7 +231,7 @@
 
   /* Pestañas */
   .tablist { display: grid; gap: 10px; margin-bottom: 18px; }
-  .tablist.t5 { grid-template-columns: repeat(5, 1fr); }
+  .tablist.t4 { grid-template-columns: repeat(4, 1fr); }
   .tablist.t2 { grid-template-columns: repeat(2, minmax(0, 260px)); }
   .tab {
     display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-radius: 12px; border: 1px solid var(--borde);
@@ -287,6 +287,41 @@
   .comando code::before { content: "$ "; color: var(--texto-3); }
   .copiar { flex: 0 0 auto; }
 
+  /* Antes de instalar */
+  .destacado { display: flex; gap: 16px; align-items: flex-start; padding: 20px 24px; margin-bottom: 8px; border-radius: var(--radio); border: 1px solid var(--borde); border-left: 4px solid var(--amarillo); background: var(--superficie); }
+  .destacado p { margin: 0; color: var(--texto-2); }
+  .destacado b { color: var(--texto); }
+  .destacado-icono { font-size: 22px; line-height: 1.3; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+  .requisitos .tarjeta { padding: 22px; }
+  .req-cab { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+  .req-cab .icono-t { margin: 0; flex: 0 0 40px; }
+  .req-cab h3 { margin: 0; font-size: 18px; white-space: nowrap; }
+  .req-cab small { color: var(--texto-3); font-size: 13px; white-space: nowrap; }
+  .requisitos ul { list-style: none; margin: 0; padding: 0; }
+  .requisitos li { position: relative; padding: 10px 0 10px 26px; border-top: 1px solid var(--borde); color: var(--texto-2); font-size: 15px; }
+  .requisitos li::before { content: "☐"; position: absolute; left: 0; top: 9px; color: var(--texto-3); }
+  .requisitos li b { color: var(--texto); }
+  .hace { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+  .hace li { padding: 8px 14px 8px 12px; border-radius: 999px; border: 1px solid var(--borde); background: var(--superficie); font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .hace li::before { content: "✓ "; color: var(--ok); font-weight: 800; }
+
+  /* Etapas: quién hace qué y tiempos */
+  .duracion { display: inline-block; margin-bottom: 16px; padding: 4px 12px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--borde); font-size: 14px; color: var(--texto-2); }
+  .quien-hace { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .quien-hace > div { padding: 16px 18px; border-radius: 10px; background: var(--superficie-2); }
+  .quien-hace h4 { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--texto-3); }
+  .quien-hace p { margin: 0; color: var(--texto-2); font-size: 15.5px; }
+  .tiempos { margin-top: 48px; }
+  .tiempos .subtitulo { margin-top: 0; }
+  .linea-tiempo { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde); }
+  .linea-tiempo li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--borde); color: var(--texto-2); }
+  .linea-tiempo b { color: var(--texto); white-space: nowrap; }
+  .total { margin: 16px 0 0; font-size: 18px; }
+  .total b { background: var(--amarillo); color: var(--sobre-amarillo); padding: 0 .3em; border-radius: .2em; }
+  .problemas { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--borde); }
+  .problemas li { padding: 12px 0; border-bottom: 1px solid var(--borde); color: var(--texto-2); font-size: 15px; }
+  .problemas li b { color: var(--texto); }
+
   /* Alcance */
   .alcance h3 { white-space: nowrap; }
   .alcance ul { list-style: none; margin: 16px 0 0; padding: 0; }
@@ -315,8 +350,8 @@
 
   @media (max-width: 1060px) {
     /* Desliza en horizontal (solo en pantallas chicas: en escritorio recortaría el halo del paso activo) */
-    .capas, .tablist.t5 { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
-    .capas::-webkit-scrollbar, .tablist.t5::-webkit-scrollbar { display: none; }
+    .capas, .tablist.t4 { overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .capas::-webkit-scrollbar, .tablist.t4::-webkit-scrollbar { display: none; }
     nav.secciones { display: none; }
     .menu-btn { display: inline-flex; justify-content: center; }
     .recorrido, .dos-col, .tabpanel { grid-template-columns: 1fr; }
@@ -334,8 +369,8 @@
     .capa small, .capa .quien { display: none; }
 
     /* Pestañas de instalación: tira horizontal sin recortar los nombres */
-    .tablist.t5 { display: flex; margin: 0 -24px 16px; padding: 0 24px; scroll-padding-inline: 24px; position: relative; }
-    .tablist.t5 .tab { flex: 0 0 auto; scroll-snap-align: start; }
+    .tablist.t4 { display: flex; margin: 0 -24px 16px; padding: 0 24px; scroll-padding-inline: 24px; position: relative; }
+    .tablist.t4 .tab { flex: 0 0 auto; scroll-snap-align: start; }
   }
   @media (max-width: 640px) {
     .g4, .g3, .g2 { grid-template-columns: 1fr; }
@@ -386,6 +421,9 @@
 
     .tabpanel { padding: 20px; gap: 0; }
     .tabpanel > div:first-child { display: none; }
+    .quien-hace { grid-template-columns: 1fr; gap: 10px; }
+    .destacado { padding: 16px; gap: 12px; }
+    .tiempos { gap: 32px; }
     .comando { padding: 10px 10px 10px 16px; font-size: 13px; }
     .comando code { -webkit-mask-image: linear-gradient(90deg, #000 80%, transparent); mask-image: linear-gradient(90deg, #000 80%, transparent); }
   }
@@ -413,6 +451,7 @@
       <a href="#recorrido"><span lang="es">Cómo funciona</span><span lang="en">How it works</span></a>
       <a href="#calidad"><span lang="es">Calidad</span><span lang="en">Quality</span></a>
       <a href="#app"><span lang="es">La app</span><span lang="en">The app</span></a>
+      <a href="#requisitos"><span lang="es">Requisitos</span><span lang="en">Prerequisites</span></a>
       <a href="#instalacion"><span lang="es">Instalación</span><span lang="en">Installation</span></a>
       <a href="#alcance"><span lang="es">Alcance</span><span lang="en">Scope</span></a>
     </nav>
@@ -427,6 +466,7 @@
     <a href="#origenes"><span lang="es">Orígenes</span><span lang="en">Sources</span></a>
     <a href="#calidad"><span lang="es">Calidad</span><span lang="en">Quality</span></a>
     <a href="#app"><span lang="es">La app</span><span lang="en">The app</span></a>
+    <a href="#requisitos"><span lang="es">Requisitos</span><span lang="en">Prerequisites</span></a>
     <a href="#instalacion"><span lang="es">Instalación</span><span lang="en">Installation</span></a>
     <a href="#operacion"><span lang="es">Operación</span><span lang="en">Operations</span></a>
     <a href="#alcance"><span lang="es">Alcance</span><span lang="en">Scope</span></a>
@@ -462,7 +502,7 @@
         <div class="cifra"><b>6</b><span lang="es">tipos de origen disponibles</span><span lang="en">source types available</span></div>
         <div class="cifra"><b>0</b><span lang="es">diferencias toleradas al conciliar</span><span lang="en">differences tolerated when reconciling</span></div>
         <div class="cifra"><b>1</b><span lang="es">comando para instalar DEV y PROD</span><span lang="en">command to install DEV and PROD</span></div>
-        <div class="cifra"><b>~19 min</b><span lang="es">instalación completa, medida</span><span lang="en">measured full installation</span></div>
+        <div class="cifra"><b>1–2 h</b><span lang="es">de requisitos listos a la primera tabla</span><span lang="en">from prerequisites ready to first table</span></div>
       </div>
     </div>
   </div>
@@ -601,70 +641,163 @@
     </div>
   </section>
 
+  <!-- Antes de instalar -->
+  <section id="requisitos">
+    <div class="contenedor">
+      <p class="sobretitulo"><span lang="es">Antes de instalar</span><span lang="en">Before installing</span></p>
+      <h2><span lang="es">Lo que prepara tu equipo <em>y lo que hace el instalador</em></span><span lang="en">What your team prepares <em>and what the installer does</em></span></h2>
+      <p class="intro"><span lang="es">Hay cosas que requieren permisos que una herramienta de instalación no debe tener. Esas las prepara tu equipo antes; el resto lo hace el instalador.</span><span lang="en">Some things need permissions an installation tool shouldn't have. Your team prepares those beforehand; the installer does the rest.</span></p>
+
+      <div class="destacado aparecer">
+        <span class="destacado-icono">💡</span>
+        <p><b lang="es">El instalador no crea conexiones, service principals ni secretos.</b><b lang="en">The installer doesn't create connections, service principals or secrets.</b> <span lang="es">Tienen que existir antes en tu tenant. En la configuración elegís las conexiones de una lista de las que ya hay en Fabric; la revisión prueba que funcionen y quedan guardadas para el integrador.</span><span lang="en">They must already exist in your tenant. During configuration you pick the connections from a list of those already in Fabric; the review tests that they work and they are saved for the integrator.</span></p>
+      </div>
+
+      <h3 class="subtitulo"><span lang="es">Lo prepara tu equipo</span><span lang="en">Your team prepares</span></h3>
+      <div class="grilla g3 requisitos aparecer">
+        <div class="tarjeta">
+          <div class="req-cab"><span class="icono-t">🏢</span><div><h3><span lang="es">Capacidad y workspaces</span><span lang="en">Capacity and workspaces</span></h3><small lang="es">Admin de Fabric</small><small lang="en">Fabric admin</small></div></div>
+          <ul lang="es">
+            <li><b>Workspaces en una capacidad F,</b> uno por ambiente. F2 sirve para probar; para volumen, F32 o más.</li>
+            <li><b>Rol Admin para quien instala:</b> crea los items, asigna roles y programa el mantenimiento.</li>
+          </ul>
+          <ul lang="en">
+            <li><b>Workspaces on an F capacity,</b> one per environment. F2 is fine for testing; for volume, F32 or more.</li>
+            <li><b>Admin role for the installer:</b> it creates items, assigns roles and schedules maintenance.</li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <div class="req-cab"><span class="icono-t">🔑</span><div><h3><span lang="es">Service principal</span><span lang="en">Service principal</span></h3><small lang="es">Admin de Azure y de Fabric</small><small lang="en">Azure and Fabric admins</small></div></div>
+          <ul lang="es">
+            <li><b>App registration con client secret:</b> las cargas corren con esta identidad, no con la de una persona. Anotá cuándo vence.</li>
+            <li><b>Client id y secret en un Key Vault:</b> se guardan solo los nombres de los secretos; quien instala tiene que poder leerlos.</li>
+            <li><b>Habilitado para la API de Fabric</b> en la opción del tenant <i>Service principals can call Fabric public APIs</i>.</li>
+            <li><b>Contributor</b> de los workspaces.</li>
+          </ul>
+          <ul lang="en">
+            <li><b>App registration with a client secret:</b> loads run with this identity, not a person's. Note when it expires.</li>
+            <li><b>Client id and secret in a Key Vault:</b> only the secret names are stored; the installer must be able to read them.</li>
+            <li><b>Allowed to use the Fabric API</b> in the tenant setting <i>Service principals can call Fabric public APIs</i>.</li>
+            <li><b>Contributor</b> on the workspaces.</li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <div class="req-cab"><span class="icono-t">🔌</span><div><h3><span lang="es">Dos conexiones de Fabric</span><span lang="en">Two Fabric connections</span></h3><small lang="es">Admin de Fabric</small><small lang="en">Fabric admin</small></div></div>
+          <ul lang="es">
+            <li><b>FabricDataPipelines:</b> el orquestador la usa para invocar los subpipelines. Autenticada con el service principal.</li>
+            <li><b>Notebook:</b> las notebooks del integrador corren con su identidad. Autenticada con el service principal y con <i>Allow Code-First Artifacts</i>.</li>
+            <li><b>Permiso User del service principal</b> en las dos y en las de los orígenes (esas se pueden crear después).</li>
+          </ul>
+          <ul lang="en">
+            <li><b>FabricDataPipelines:</b> the orchestrator uses it to invoke the subpipelines. Authenticated with the service principal.</li>
+            <li><b>Notebook:</b> the integrator's notebooks run with its identity. Authenticated with the service principal, with <i>Allow Code-First Artifacts</i>.</li>
+            <li><b>User permission for the service principal</b> on both, and on the source connections (those can be created later).</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 class="subtitulo"><span lang="es">Lo hace el instalador</span><span lang="en">The installer does</span></h3>
+      <ul class="hace aparecer">
+        <li lang="es">Lakehouses y carpetas</li><li lang="en">Lakehouses and folders</li>
+        <li lang="es">Notebooks y pipelines</li><li lang="en">Notebooks and pipelines</li>
+        <li lang="es">Environments de Spark</li><li lang="en">Spark environments</li>
+        <li lang="es">La app con tu marca</li><li lang="en">The app with your branding</li>
+        <li lang="es">Roles de la identidad del workspace</li><li lang="en">Workspace identity roles</li>
+        <li lang="es">Programación del mantenimiento</li><li lang="en">Maintenance schedule</li>
+        <li lang="es">Prueba de punta a punta</li><li lang="en">End-to-end test</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- Instalación -->
-  <section id="instalacion">
+  <section class="alt" id="instalacion">
     <div class="contenedor">
       <p class="sobretitulo"><span lang="es">Instalación</span><span lang="en">Installation</span></p>
-      <h2><span lang="es">Un comando, <em>un plan que revisás</em> y una prueba al final</span><span lang="en">One command, <em>a plan you review</em> and a test at the end</span></h2>
-      <p class="intro"><span lang="es">El instalador abre un formulario en el navegador. No hace falta clonar nada, solo Node.js. Nada se crea hasta que apruebes el plan, y nunca borra ni pisa lo que ya existe en tu workspace.</span><span lang="en">The installer opens a form in the browser. Nothing to clone, only Node.js. Nothing is created until you approve the plan, and it never deletes or overwrites what already exists in your workspace.</span></p>
+      <h2><span lang="es">Cuatro etapas, <em>una revisión antes de tocar nada</em></span><span lang="en">Four stages, <em>a review before anything changes</em></span></h2>
+      <p class="intro"><span lang="es">El instalador abre un formulario en el navegador; solo hace falta Node.js. Nada se crea hasta que apruebes la revisión, y nunca borra ni pisa lo que ya existe en tu workspace.</span><span lang="en">The installer opens a form in the browser; only Node.js is needed. Nothing is created until you approve the review, and it never deletes or overwrites what already exists in your workspace.</span></p>
 
-      <div class="tablist t5" role="tablist">
+      <div class="tablist t4" role="tablist">
         <button class="tab" role="tab" aria-selected="true" aria-controls="i1"><span>01</span><strong lang="es">Requisitos</strong><strong lang="en">Prerequisites</strong></button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="i2"><span>02</span><strong lang="es">Configurar</strong><strong lang="en">Configure</strong></button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="i3"><span>03</span><strong lang="es">Plan</strong><strong lang="en">Plan</strong></button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="i4"><span>04</span><strong lang="es">Instalar</strong><strong lang="en">Install</strong></button>
-        <button class="tab" role="tab" aria-selected="false" aria-controls="i5"><span>05</span><strong lang="es">Probar</strong><strong lang="en">Test</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i2"><span>02</span><strong lang="es">Configuración</strong><strong lang="en">Configuration</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i3"><span>03</span><strong lang="es">Revisión</strong><strong lang="en">Review</strong></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="i4"><span>04</span><strong lang="es">Instalación</strong><strong lang="en">Installation</strong></button>
       </div>
 
       <div class="tabpanel" role="tabpanel" id="i1">
         <div><span class="etapa"><span lang="es">Etapa 01</span><span lang="en">Stage 01</span></span><h3><span lang="es">Requisitos</span><span lang="en">Prerequisites</span></h3></div>
         <div>
-          <p lang="es">Lo que requiere permisos que el instalador no debe tener lo prepara antes un administrador. El instalador muestra la lista con el porqué de cada punto.</p>
-          <p lang="en">Anything that needs permissions the installer shouldn't have is prepared beforehand by an administrator. The installer shows the checklist with the reason for each item.</p>
-          <ul lang="es"><li>Un service principal que publica y ejecuta los pipelines, con sus secretos en un Key Vault.</li><li>Las conexiones de Fabric, con permiso de uso para ese service principal.</li><li>Rol Admin en el workspace para quien instala.</li></ul>
-          <ul lang="en"><li>A service principal that publishes and runs the pipelines, with its secrets in a Key Vault.</li><li>The Fabric connections, with usage permission for that service principal.</li><li>Admin role on the workspace for the person installing.</li></ul>
-          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">las cargas no dependen de la cuenta de ninguna persona.</span><span lang="en">loads don't depend on anyone's personal account.</span></div>
+          <span class="duracion"><span lang="es">⏱ ~1 h de tu equipo; las aprobaciones internas pueden demorar más</span><span lang="en">⏱ ~1 h of your team's time; internal approvals may take longer</span></span>
+          <div class="quien-hace">
+            <div><h4><span lang="es">Qué hacés vos</span><span lang="en">What you do</span></h4><p lang="es">Preparás lo de «Antes de instalar» y lo confirmás en la lista del instalador.</p><p lang="en">You prepare the «Before installing» items and confirm them on the installer's checklist.</p></div>
+            <div><h4><span lang="es">Qué hace el instalador</span><span lang="en">What the installer does</span></h4><p lang="es">Muestra cada punto agrupado por responsable, con para qué sirve y cómo hacerlo.</p><p lang="en">Shows each item grouped by owner, with what it's for and how to do it.</p></div>
+          </div>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">la revisión no encuentra sorpresas de permisos.</span><span lang="en">the review finds no permission surprises.</span></div>
         </div>
       </div>
       <div class="tabpanel" role="tabpanel" id="i2" hidden>
-        <div><span class="etapa"><span lang="es">Etapa 02</span><span lang="en">Stage 02</span></span><h3><span lang="es">Configurar</span><span lang="en">Configure</span></h3></div>
+        <div><span class="etapa"><span lang="es">Etapa 02</span><span lang="en">Stage 02</span></span><h3><span lang="es">Configuración</span><span lang="en">Configuration</span></h3></div>
         <div>
-          <p lang="es">Desplegables con tus workspaces, lakehouses y conexiones. Elegís si instalás solo producción, solo desarrollo o los dos en una corrida, y la marca de la app con una vista previa.</p>
-          <p lang="en">Drop-downs with your workspaces, lakehouses and connections. You choose production only, development only or both in a single run, and the app's branding with a live preview.</p>
+          <span class="duracion"><span lang="es">⏱ ~10 min</span><span lang="en">⏱ ~10 min</span></span>
+          <div class="quien-hace">
+            <div><h4><span lang="es">Qué completás vos</span><span lang="en">What you fill in</span></h4><p lang="es">Ambiente (solo producción, solo desarrollo o los dos), workspaces, lakehouses (existentes o nuevos), las dos conexiones, el Key Vault con los nombres de los secretos, y los administradores y la marca de la app.</p><p lang="en">Environment (production only, development only or both), workspaces, lakehouses (existing or new), the two connections, the Key Vault with the secret names, and the app's administrators and branding.</p></div>
+            <div><h4><span lang="es">Qué hace el instalador</span><span lang="en">What the installer does</span></h4><p lang="es">Te muestra en listas lo que ya existe en tu tenant y valida cada dato antes de seguir.</p><p lang="en">Lists what already exists in your tenant and validates every field before moving on.</p></div>
+          </div>
           <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">una configuración guardada para actualizar después con el mismo comando.</span><span lang="en">a saved configuration to update later with the same command.</span></div>
         </div>
       </div>
       <div class="tabpanel" role="tabpanel" id="i3" hidden>
-        <div><span class="etapa"><span lang="es">Etapa 03</span><span lang="en">Stage 03</span></span><h3><span lang="es">Plan</span><span lang="en">Plan</span></h3></div>
+        <div><span class="etapa"><span lang="es">Etapa 03</span><span lang="en">Stage 03</span></span><h3><span lang="es">Revisión</span><span lang="en">Review</span></h3></div>
         <div>
-          <p lang="es">Compara lo que hay en tu workspace con lo que se va a instalar y prueba de verdad las conexiones. Cada elemento queda como crear, actualizar, usar existente o conflicto. Si hay un conflicto, se detiene.</p>
-          <p lang="en">It compares what is in your workspace with what will be installed and actually tests the connections. Each item is marked create, update, use existing or conflict. If there is a conflict, it stops.</p>
-          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">sabés qué va a cambiar y cuánto va a tardar antes de aprobar.</span><span lang="en">you know what will change and how long it will take before approving.</span></div>
+          <span class="duracion"><span lang="es">⏱ 3 a 10 min, según la capacidad</span><span lang="en">⏱ 3 to 10 min, depending on capacity</span></span>
+          <div class="quien-hace">
+            <div><h4><span lang="es">Qué hacés vos</span><span lang="en">What you do</span></h4><p lang="es">Leés el resultado y aprobás la instalación.</p><p lang="en">You read the result and approve the installation.</p></div>
+            <div><h4><span lang="es">Qué hace el instalador</span><span lang="en">What the installer does</span></h4><p lang="es">Compara tu configuración con el workspace sin cambiar nada y prueba de verdad las conexiones y el service principal. Marca cada elemento: crear, actualizar, usar existente o conflicto.</p><p lang="en">Compares your configuration with the workspace without changing anything and actually tests the connections and the service principal. Marks each item: create, update, use existing or conflict.</p></div>
+          </div>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">si hay un conflicto se detiene y dice cómo resolverlo; si da OK, la instalación no debería fallar por permisos ni conexiones.</span><span lang="en">if there is a conflict it stops and says how to fix it; if it passes, the installation shouldn't fail on permissions or connections.</span></div>
         </div>
       </div>
       <div class="tabpanel" role="tabpanel" id="i4" hidden>
-        <div><span class="etapa"><span lang="es">Etapa 04</span><span lang="en">Stage 04</span></span><h3><span lang="es">Instalar</span><span lang="en">Install</span></h3></div>
+        <div><span class="etapa"><span lang="es">Etapa 04</span><span lang="en">Stage 04</span></span><h3><span lang="es">Instalación</span><span lang="en">Installation</span></h3></div>
         <div>
-          <p lang="es">Publica el integrador ordenado en carpetas, despliega la app con tus administradores y tu marca, y la enlaza con el integrador y sus ambientes. El progreso se ve en vivo.</p>
-          <p lang="en">Publishes the integrator organized in folders, deploys the app with your administrators and branding, and links it to the integrator and its environments. Progress is shown live.</p>
-          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">integrador y app listos en unos 19 minutos (medido en una capacidad F32). Una actualización tarda unos 10.</span><span lang="en">integrator and app ready in about 19 minutes (measured on an F32 capacity). An update takes about 10.</span></div>
-        </div>
-      </div>
-      <div class="tabpanel" role="tabpanel" id="i5" hidden>
-        <div><span class="etapa"><span lang="es">Etapa 05</span><span lang="en">Stage 05</span></span><h3><span lang="es">Probar</span><span lang="en">Test</span></h3></div>
-        <div>
-          <p lang="es">Corre el mantenimiento en simulación como prueba de punta a punta. Si algo falla, la instalación no se pierde: se ve el motivo y se repite solo la prueba.</p>
-          <p lang="en">Runs maintenance in simulation mode as an end-to-end test. If something fails, the installation isn't lost: you see why and rerun just the test.</p>
-          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">evidencia de que funciona en tu tenant, no solo de que se instaló.</span><span lang="en">evidence that it works in your tenant, not just that it was installed.</span></div>
+          <span class="duracion"><span lang="es">⏱ ~20 min en F32; más en capacidades chicas</span><span lang="en">⏱ ~20 min on F32; longer on small capacities</span></span>
+          <div class="quien-hace">
+            <div><h4><span lang="es">Qué hacés vos</span><span lang="en">What you do</span></h4><p lang="es">Nada: seguís el avance en vivo.</p><p lang="en">Nothing: you follow the progress live.</p></div>
+            <div><h4><span lang="es">Qué hace el instalador</span><span lang="en">What the installer does</span></h4><p lang="es">Publica el integrador, despliega la app con tu marca, la enlaza con sus ambientes y corre una prueba de punta a punta.</p><p lang="en">Publishes the integrator, deploys the app with your branding, links it to its environments and runs an end-to-end test.</p></div>
+          </div>
+          <div class="resultado"><b><span lang="es">Resultado:</span><span lang="en">Result:</span></b> <span lang="es">evidencia de que funciona en tu tenant. Si la prueba falla, nada se pierde: se ve el motivo y se repite solo la prueba.</span><span lang="en">evidence that it works in your tenant. If the test fails, nothing is lost: you see why and rerun just the test.</span></div>
         </div>
       </div>
 
       <div class="comando aparecer"><code>npx -y github:PiConsulting/integrador-fabric-v2</code><button class="pildora copiar" id="copiar"><span lang="es">Copiar</span><span lang="en">Copy</span></button></div>
+
+      <div class="dos-col tiempos aparecer">
+        <div>
+          <h3 class="subtitulo"><span lang="es">Cuánto tarda</span><span lang="en">How long it takes</span></h3>
+          <ul class="linea-tiempo">
+            <li><span lang="es">Preparar los requisitos</span><span lang="en">Prepare the prerequisites</span><b lang="es">~1 h + aprobaciones</b><b lang="en">~1 h + approvals</b></li>
+            <li><span lang="es">Configuración y revisión</span><span lang="en">Configuration and review</span><b>~20 min</b></li>
+            <li><span lang="es">Instalación y prueba</span><span lang="en">Installation and test</span><b>20–40 min</b></li>
+            <li><span lang="es">Primera tabla cargada</span><span lang="en">First table loaded</span><b>~20 min</b></li>
+          </ul>
+          <p class="total"><span lang="es">Con los requisitos listos: <b>de 1 a 2 horas</b>.</span><span lang="en">With the prerequisites ready: <b>1 to 2 hours</b>.</span></p>
+        </div>
+        <div>
+          <h3 class="subtitulo"><span lang="es">Qué puede aparecer</span><span lang="en">What may come up</span></h3>
+          <ul class="problemas">
+            <li><b lang="es">La revisión no encuentra una conexión.</b><b lang="en">The review can't find a connection.</b> <span lang="es">No existe o no tenés permiso sobre ella. El instalador no la crea: hay que crearla en Fabric.</span><span lang="en">It doesn't exist or you have no permission on it. The installer doesn't create it: create it in Fabric.</span></li>
+            <li><b lang="es">401 «caller is not authenticated».</b><b lang="en">401 «caller is not authenticated».</b> <span lang="es">La conexión usa la identidad del workspace y el tenant no la acepta: autenticarla con el service principal.</span><span lang="en">The connection uses the workspace identity and the tenant rejects it: authenticate it with the service principal.</span></li>
+            <li><b lang="es">El service principal no puede usar una conexión.</b><b lang="en">The service principal can't use a connection.</b> <span lang="es">Le falta el permiso User.</span><span lang="en">It lacks the User permission.</span></li>
+            <li><b lang="es">Ninguna llamada del service principal funciona.</b><b lang="en">No service principal call works.</b> <span lang="es">Falta habilitarlo en la opción del tenant.</span><span lang="en">It hasn't been enabled in the tenant setting.</span></li>
+            <li><b lang="es">La app falla con 409.</b><b lang="en">The app fails with 409.</b> <span lang="es">Fabric reserva un tiempo el nombre de una app borrada: esperar o usar otro nombre.</span><span lang="en">Fabric reserves a deleted app's name for a while: wait or use another name.</span></li>
+            <li><b lang="es">Todo tarda más en F2.</b><b lang="en">Everything is slower on F2.</b> <span lang="es">Las sesiones de Spark esperan su turno; no hace falta hacer nada.</span><span lang="en">Spark sessions wait their turn; no action needed.</span></li>
+          </ul>
+          <p class="nota"><span lang="es">Casi todos los detecta la revisión, antes de instalar.</span><span lang="en">The review catches almost all of them before installing.</span></p>
+        </div>
+      </div>
     </div>
   </section>
-
   <!-- Operación -->
-  <section class="alt" id="operacion">
+  <section id="operacion">
     <div class="contenedor">
       <p class="sobretitulo"><span lang="es">Operación</span><span lang="en">Operations</span></p>
       <h2><span lang="es">Pensado para correr todos los días, <em>no solo para la demo</em></span><span lang="en">Built to run every day, <em>not just for the demo</em></span></h2>
@@ -681,7 +814,7 @@
   </section>
 
   <!-- Alcance -->
-  <section id="alcance">
+  <section class="alt" id="alcance">
     <div class="contenedor">
       <p class="sobretitulo"><span lang="es">Alcance</span><span lang="en">Scope</span></p>
       <h2><span lang="es">¿Cuándo conviene <em>un integrador en vez de pipelines a medida?</em></span><span lang="en">When does <em>an integrator beat custom pipelines?</em></span></h2>

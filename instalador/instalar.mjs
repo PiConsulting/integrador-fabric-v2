@@ -46,8 +46,8 @@ const PREGUNTAS = [
   ['lh_silver', 'Lakehouse Silver'],
   ['lh_control', 'Lakehouse de control del integrador'],
   ['schema_staging', 'Esquema de staging en Bronze'],
-  ['conexion_pipelines', 'Conexion FabricDataPipelines con identidad del workspace'],
-  ['conexion_notebook', 'Conexion Notebook con identidad del workspace (vacio = sin)'],
+  ['conexion_pipelines', 'Conexion FabricDataPipelines (existente; se recomienda autenticada con el SP)'],
+  ['conexion_notebook', 'Conexion Notebook (existente; se recomienda autenticada con el SP)'],
   ['sp_kv_url', 'Key Vault con los secretos del service principal (https://<kv>.vault.azure.net/)'],
   ['sp_secreto_client_id', 'Nombre del secreto con el client id del SP'],
   ['sp_secreto_client_secret', 'Nombre del secreto con el client secret del SP'],
@@ -135,7 +135,7 @@ async function main() {
     process.exit(2);
   }
   if (flag('--plan')) return;
-  if (!(await confirmar('\nAplicar el plan?'))) return;
+  if (!(await confirmar('\nInstalar segun la revision?'))) return;
 
   const r = await aplicar(ctx, plId, { sinApp: flag('--sin-app'), prueba: flag('--prueba') || undefined });
   ctx.etapa('Listo');

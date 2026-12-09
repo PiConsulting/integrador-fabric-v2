@@ -34,28 +34,28 @@ Un solo comando instala o actualiza el integrador y su app en un workspace de Fa
 npx -y github:PiConsulting/integrador-fabric-v2
 ```
 
-Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después un formulario con desplegables para el workspace, los lakehouses y las conexiones, el plan para revisar y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.7`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
+Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después las etapas **Requisitos → Configuración → Revisión → Instalación**: la lista de lo que tiene que estar preparado, un formulario con desplegables para el workspace, los lakehouses y las conexiones, la revisión contra el workspace y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.8`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
 
-**Requisitos:** un usuario con rol Admin en el workspace. Antes, un administrador tiene que preparar lo que requiere permisos que el instalador no debe tener:
+**Requisitos:** un usuario con rol Admin en el workspace. Antes, el equipo del cliente tiene que preparar lo que requiere permisos que el instalador no debe tener. **El instalador no crea conexiones, service principals ni secretos:** los elige de los que ya existen y prueba que funcionen.
 
-- el **service principal** que publica y ejecuta los pipelines, con sus secretos en un Key Vault (el usuario que instala los lee);
-- las **conexiones** de Fabric: una `FabricDataPipelines` y una `Notebook`, ambas con la identidad del workspace, y las de los orígenes. El SP necesita permiso *User* en todas;
-- la **identidad del workspace** (workspace identity) y su acceso de lectura al Key Vault si se usan orígenes con secretos (SharePoint).
+- el **service principal** que publica y ejecuta los pipelines, con sus secretos en un Key Vault (el usuario que instala los lee), habilitado en el tenant para la API de Fabric y Contributor de los workspaces;
+- las dos **conexiones** de Fabric, `FabricDataPipelines` y `Notebook`, autenticadas con el service principal (recomendado), y las de los orígenes. El SP necesita permiso *User* en todas;
+- la **identidad del workspace** (workspace identity), solo si alguna conexión la usa, y su acceso de lectura al Key Vault si se usan orígenes con secretos (SharePoint).
 
 **Qué hace:**
 
-1. Sube `nb_int_deploy` al workspace y la corre en modo plan: crear, actualizar, usar existente o conflicto. Si hay conflictos se detiene.
+1. **Revisión:** sube `nb_int_deploy` al workspace, la corre sin cambiar nada (crear, actualizar, usar existente o conflicto) y prueba las conexiones de verdad. Si hay conflictos se detiene.
 2. Con tu confirmación, la corre en modo aplicar. Nunca borra, mueve ni pisa nada ajeno; los lakehouses existentes se usan tal cual (necesitan esquemas habilitados) y lo nuevo va ordenado en subcarpetas (`00_despliegue` … `06_app`).
 3. Despliega la app desde una copia propia de la instalación (`instalaciones/<nombre>/app/`), con sus administradores y su marca, y la enlaza con el integrador.
 4. Corre el mantenimiento en simulación como prueba.
 
-**Tiempos medidos** (workspace de prueba, capacidad F32): instalación nueva completa, unos 19 minutos (de los cuales unos 9 son los dos despliegues de la app); actualización con app, unos 10 minutos.
+**Tiempos:** con los requisitos listos, de 1 a 2 horas hasta tener la primera tabla cargada. Medido en F32: instalación nueva completa, unos 19 minutos (unos 9 son los dos despliegues de la app); actualización con app, unos 10 minutos. Preparar los requisitos lleva alrededor de una hora de trabajo, más lo que demoren las aprobaciones internas.
 
 **Nombre de la app:** si se borra una app, Fabric reserva su nombre por un tiempo y un despliegue con el mismo nombre falla con *409 Conflict*. Esperar o elegir otro nombre (`app.nombre_item`).
 
 La configuración de cada instalación queda en `instalaciones/<nombre>/instalacion.json` si se corre desde un clon, o en `~/.integrador-fabric/instalaciones/` con `npx` (no se versiona). Para actualizar, se corre el mismo comando y se elige la instalación. `nb_int_deploy` también se puede usar sola, importándola en el workspace, si no se quiere la app.
 
-**Paso a paso, requisitos previos detallados, instalación con DEV y PROD, conflictos y actualización:** [docs/instalacion.md](./docs/instalacion.md).
+**Etapas y tiempos, paso a paso, requisitos previos detallados, instalación con DEV y PROD, conflictos y actualización:** [docs/instalacion.md](./docs/instalacion.md).
 
 ## Datos de cada instalación
 

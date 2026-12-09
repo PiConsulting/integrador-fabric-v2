@@ -1,4 +1,4 @@
-// Instalador del integrador: pantalla unica con los pasos Cuenta -> Configuracion -> Plan -> Instalacion -> Listo.
+// Instalador del integrador: pantalla unica con los pasos Cuenta -> Requisitos -> Configuracion -> Revision -> Instalacion -> Listo.
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get('t') ?? sessionStorage.getItem('token') ?? '';
 sessionStorage.setItem('token', TOKEN);
 
@@ -149,62 +149,70 @@ async function iniciarSesion(otraCuenta) {
 const RUNBOOK = 'https://github.com/PiConsulting/integrador-fabric-v2/blob/main/docs/instalacion.md';
 
 /**
- * Lo que un administrador prepara antes de instalar (el instalador no lo hace: requiere permisos que no debe tener).
- * El plan verifica casi todo, pero conviene tenerlo resuelto antes para no ir y volver.
+ * Lo que el cliente prepara antes de instalar, agrupado por quien tiene el permiso (el instalador no lo hace: requiere
+ * permisos que no debe tener). La revision verifica casi todo, pero conviene tenerlo resuelto antes para no ir y volver.
  */
+const GRUPOS_REQUISITOS = [
+  { id: 'fabric', titulo: 'Capacidad y workspaces', quien: 'Admin de Fabric' },
+  { id: 'sp', titulo: 'Service principal', quien: 'Admin de Azure (Entra ID y Key Vault) y de Fabric' },
+  {
+    id: 'conexiones', titulo: 'Conexiones de Fabric', quien: 'Admin de Fabric',
+    nota: 'El instalador no crea conexiones: tienen que existir antes en Fabric. En la configuración las elegís de una lista, la revisión prueba que funcionen y quedan guardadas para el integrador.',
+  },
+];
+
 const REQUISITOS = [
   {
-    id: 'capacidad', titulo: 'Workspaces en una capacidad Fabric (F)',
+    grupo: 'fabric', id: 'capacidad', titulo: 'Workspaces en una capacidad Fabric (F)',
     porque: 'El integrador corre en Spark y la app es una Fabric App: los dos necesitan capacidad. Con DEV y PROD, un workspace para cada uno.',
     como: 'Workspace settings → License info → asignar una capacidad F. F2 y F4 sirven para probar (no admiten pools propios y las cargas esperan su turno); para volumen, F32 o más.',
   },
   {
-    id: 'admin', titulo: 'Tu usuario es Admin de los workspaces',
+    grupo: 'fabric', id: 'admin', titulo: 'Tu usuario es Admin de los workspaces',
     porque: 'El instalador crea items y carpetas, asigna roles (a la identidad del workspace) y programa el mantenimiento.',
     como: 'Workspace → Manage access → tu usuario como Admin.',
   },
   {
-    id: 'sp', titulo: 'Un service principal para el integrador',
-    porque: 'Los pipelines y sus programaciones corren con esta identidad: las cargas no dependen de una persona (que se va, cambia la clave o pierde permisos).',
+    grupo: 'sp', id: 'sp', titulo: 'Un service principal para el integrador',
+    porque: 'Los pipelines, sus programaciones y las conexiones usan esta identidad: las cargas no dependen de una persona (que se va, cambia la clave o pierde permisos).',
     como: 'Entra ID → App registrations → nueva aplicación con un client secret. Anotá cuándo vence el secreto.',
   },
   {
-    id: 'kv', titulo: 'Los secretos del service principal en un Key Vault',
+    grupo: 'sp', id: 'kv', titulo: 'Sus secretos en un Key Vault',
     porque: 'El instalador y la app guardan solo el Key Vault y los nombres de los secretos, nunca los valores. Tu usuario tiene que poder leerlos para instalar.',
     como: 'Key Vault → Secrets: client id y client secret (y el tenant, opcional). Tu usuario con rol Key Vault Secrets User (o política Get).',
   },
   {
-    id: 'sp_rol', titulo: 'El service principal es Contributor de los workspaces',
-    porque: 'Publica y ejecuta los pipelines; sin rol en el workspace no puede.',
-    como: 'Workspace → Manage access → el service principal como Contributor (o más).',
-  },
-  {
-    id: 'tenant', titulo: 'El service principal puede usar la API de Fabric',
+    grupo: 'sp', id: 'tenant', titulo: 'Habilitado para usar la API de Fabric',
     porque: 'Opción del tenant: si el service principal no está habilitado, ninguna llamada suya a Fabric funciona.',
     como: 'Admin portal → Tenant settings → Developer settings → "Service principals can call Fabric public APIs": habilitada para toda la organización o para un grupo que incluya al service principal.',
   },
   {
-    id: 'con_pl', titulo: 'Conexión FabricDataPipelines',
+    grupo: 'sp', id: 'sp_rol', titulo: 'Contributor de los workspaces',
+    porque: 'Publica y ejecuta los pipelines; sin rol en el workspace no puede.',
+    como: 'Workspace → Manage access → el service principal como Contributor (o más).',
+  },
+  {
+    grupo: 'conexiones', id: 'con_pl', titulo: 'Conexión FabricDataPipelines',
     porque: 'El orquestador la usa para invocar los subpipelines (extracción y procesamiento de cada tabla).',
-    como: 'Settings → Manage connections and gateways → nueva conexión de tipo Fabric Data Pipelines. Autenticación: identidad del workspace o el service principal. Si la identidad del workspace no funciona en el tenant (pasó en Pi), usar el service principal.',
+    como: 'Settings → Manage connections and gateways → New → tipo Fabric Data Pipelines, autenticada con el service principal (recomendado). La identidad del workspace también es válida, pero en algunos tenants no autentica (pasó en Pi).',
   },
   {
-    id: 'con_nb', titulo: 'Conexión Notebook (opcional)', opcional: true,
-    porque: 'Las notebooks corren con la identidad de esta conexión. Sin ella, corren como el service principal (también funciona).',
-    como: 'Nueva conexión de tipo Notebook, con identidad del workspace o el service principal, y "Allow Code-First Artifacts" habilitado.',
+    grupo: 'conexiones', id: 'con_nb', titulo: 'Conexión Notebook',
+    porque: 'Las notebooks del integrador corren con la identidad de esta conexión.',
+    como: 'New → tipo Notebook, autenticada con el service principal (recomendado), con "Allow Code-First Artifacts" habilitado.',
   },
   {
-    id: 'con_user', titulo: 'El service principal tiene permiso User en las conexiones',
+    grupo: 'conexiones', id: 'con_user', titulo: 'El service principal tiene permiso User en las conexiones',
     porque: 'Los pipelines corren como el service principal: si no puede usar una conexión, Fabric la ve como inexistente.',
-    como: 'En cada conexión → Manage users → agregar el service principal con permiso User.',
+    como: 'En cada conexión (las dos anteriores y las de los orígenes) → Manage users → el service principal con permiso User.',
   },
   {
-    id: 'wi', titulo: 'Identidad del workspace (si alguna conexión la usa)', opcional: true,
+    grupo: 'conexiones', id: 'wi', titulo: 'Identidad del workspace (solo si alguna conexión la usa)', opcional: true,
     porque: 'Es la identidad con que se autentican las conexiones configuradas con "Workspace identity". El instalador le asigna rol Contributor.',
     como: 'Workspace settings → Workspace identity → + Workspace identity, en cada workspace.',
   },
 ];
-
 const CLAVE_REQUISITOS = 'requisitos-integrador';
 const tildados = () => new Set(JSON.parse(localStorage.getItem(CLAVE_REQUISITOS) ?? '[]'));
 const requisitosCompletos = () => REQUISITOS.every((r) => r.opcional || tildados().has(r.id));
@@ -215,17 +223,19 @@ function pantallaRequisitos() {
   const actualizarBarra = () => {
     const n = faltan();
     const m = document.querySelector('.barra .mensaje');
-    if (m) m.textContent = n ? `Faltan ${n} ${n === 1 ? 'requisito obligatorio' : 'requisitos obligatorios'}.` : 'Todo listo: el plan verifica igual cada punto antes de instalar.';
+    if (m) m.textContent = n ? `Faltan ${n} ${n === 1 ? 'requisito obligatorio' : 'requisitos obligatorios'}.` : 'Todo listo: la revisión verifica igual cada punto antes de instalar.';
     const b = document.querySelector('.barra .boton.primario');
     if (b) b.disabled = n > 0;
   };
   pantalla().append(
     h('h1', { class: 'titulo' }, 'Antes de empezar'),
-    h('p', { class: 'bajada' }, 'Esto lo prepara un administrador antes de instalar: requiere permisos que el instalador no debe tener. ',
-      'El plan verifica casi todo, pero tenerlo listo evita ir y volver. ',
+    h('p', { class: 'bajada' }, 'Esto lo prepara tu equipo antes de instalar, porque requiere permisos que el instalador no debe tener. El instalador no crea conexiones, service principals ni secretos: usa los que ya existen. ',
+      'La revisión verifica casi todo, pero tenerlo listo evita ir y volver. ',
       h('a', { href: RUNBOOK, target: '_blank', rel: 'noopener' }, 'Guía completa')),
-    h('div', { class: 'tarjeta requisitos' },
-      REQUISITOS.map((r) => h('label', { class: 'requisito' },
+    ...GRUPOS_REQUISITOS.map((g) => h('div', { class: 'tarjeta requisitos' },
+      h('div', { class: 'req-grupo' }, h('h2', {}, g.titulo), h('span', { class: 'ayuda' }, g.quien)),
+      g.nota && h('div', { class: 'aviso amarillo req-nota' }, g.nota),
+      REQUISITOS.filter((r) => r.grupo === g.id).map((r) => h('label', { class: 'requisito' },
         h('input', {
           type: 'checkbox', checked: marcados.has(r.id),
           onchange: (e) => {
@@ -237,7 +247,7 @@ function pantallaRequisitos() {
         h('div', {},
           h('div', { class: 'req-titulo' }, r.titulo, r.opcional && h('span', { class: 'etiqueta existente', style: 'margin-left:8px' }, 'opcional')),
           h('div', { class: 'req-texto' }, h('b', {}, 'Por qué: '), r.porque),
-          h('div', { class: 'req-texto' }, h('b', {}, 'Cómo: '), r.como))))),
+          h('div', { class: 'req-texto' }, h('b', {}, 'Cómo: '), r.como)))))),
   );
   barra('', h('button', { class: 'boton primario', onclick: () => abrirFormulario() }, 'Continuar'));
   actualizarBarra();
@@ -377,7 +387,7 @@ function pantallaFormulario() {
 
   pantalla().append(
     h('h1', { class: 'titulo' }, 'Configuración de la instalación'),
-    h('p', { class: 'bajada' }, 'Completá los datos y revisá el plan antes de instalar. No se aplica nada hasta que lo confirmes. ',
+    h('p', { class: 'bajada' }, 'Completá los datos. Antes de instalar, la revisión te muestra qué se va a hacer y prueba las conexiones; no se aplica nada hasta que lo confirmes. ',
       h('button', { class: 'enlace-boton', onclick: () => irA('requisitos') }, 'Ver los requisitos')),
 
     h('section', { class: 'tarjeta' },
@@ -436,12 +446,12 @@ function pantallaFormulario() {
 
     h('section', { class: 'tarjeta' },
       h('h2', {}, 'Conexiones'),
-      h('p', { class: 'sub' }, 'Las crea un administrador, con identidad del workspace o con el service principal. El service principal necesita permiso User en las dos.'),
+      h('p', { class: 'sub' }, 'No se crean acá: elegí conexiones que ya existen en Fabric (las crea un administrador, se recomienda autenticadas con el service principal, que necesita permiso User en las dos). La revisión prueba que funcionen.'),
       h('div', { class: 'grilla' },
         selector(doble ? 'Conexión FabricDataPipelines (producción)' : 'Conexión FabricDataPipelines', 'conexion_pipelines', opcionesConexion('FabricDataPipelines'), {
           vacio: 'Elegí la conexión…', ayuda: 'La usa el orquestador para invocar los subpipelines.' }),
         selector(doble ? 'Conexión Notebook (producción)' : 'Conexión Notebook', 'conexion_notebook', opcionesConexion('Notebook'), {
-          vacio: 'Sin conexión (las notebooks corren como el service principal)', ayuda: 'Las notebooks corren con la identidad del workspace.' }),
+          vacio: 'Elegí la conexión…', ayuda: 'Las notebooks del integrador corren con su identidad.' }),
         doble && selector('Conexión FabricDataPipelines (desarrollo)', 'conexion_pipelines_dev', opcionesConexion('FabricDataPipelines'), {
           vacio: 'La misma que producción', ayuda: 'Solo si DEV usa otra.' }),
         doble && selector('Conexión Notebook (desarrollo)', 'conexion_notebook_dev', opcionesConexion('Notebook'), {
@@ -495,9 +505,9 @@ function pantallaFormulario() {
 
   const errores = Object.keys(est.errores).length;
   const instalada = !est.nueva && (cfg.app_base_datos_id || cfg.app_externa?.workspace_id);
-  barra(errores ? `Hay ${errores} ${errores === 1 ? 'dato' : 'datos'} para corregir.` : 'Ver el plan no cambia nada en Fabric: sube la notebook de despliegue y prueba las conexiones.',
+  barra(errores ? `Hay ${errores} ${errores === 1 ? 'dato' : 'datos'} para corregir.` : 'Revisar no cambia nada en Fabric: sube la notebook de despliegue y prueba las conexiones.',
     instalada && h('button', { class: 'boton', onclick: repetirLaPrueba, title: 'Corre solo el mantenimiento en simulación, sin reinstalar' }, 'Repetir solo la prueba'),
-    h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
+    h('button', { class: 'boton primario', onclick: verPlan }, 'Revisar'));
 }
 
 function seccionApp() {
@@ -593,7 +603,7 @@ async function verPlan() {
     est.inicio = Date.now();
     return irA('plan');
   } catch (e) {
-    return barra(e.message, h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan'));
+    return barra(e.message, h('button', { class: 'boton primario', onclick: verPlan }, 'Revisar'));
   }
 }
 
@@ -676,7 +686,7 @@ function agregarLinea(el, e) {
   el.append(h('div', { class: `l-${e.tipo}` }, `${hora}  ${prefijo}`));
 }
 
-// ---------------------------------------------------------------- 3. Plan
+// ---------------------------------------------------------------- 3. Revision
 
 const CLASE_ACCION = (a) => (a === 'conflicto' ? 'conflicto' : a.startsWith('crear') ? 'crear' : a === 'actualizar' ? 'actualizar'
   : a.startsWith('usar existente') ? 'existente' : 'otro');
@@ -697,7 +707,7 @@ function estimacionPlan() {
   const motivo = !cu ? 'depende de la capacidad'
     : cu <= 4 ? `capacidad F${cu}: Spark tarda más en arrancar`
       : `capacidad F${cu}`;
-  return { max, texto: `Tarda unos ${min} a ${max} minutos (${motivo}${compartida && cu <= 16 ? '; los dos planes comparten la capacidad y uno espera al otro' : ''}).` };
+  return { max, texto: `Tarda unos ${min} a ${max} minutos (${motivo}${compartida && cu <= 16 ? '; las dos revisiones comparten la capacidad y una espera a la otra' : ''}).` };
 }
 
 function pantallaPlan() {
@@ -705,16 +715,16 @@ function pantallaPlan() {
     const estimado = estimacionPlan();
     est.planMaxMin = estimado.max;
     pantalla().append(
-      h('h1', { class: 'titulo' }, 'Preparando el plan'),
-      h('p', { class: 'bajada' }, `Se sube la notebook de despliegue y se corre en modo plan: revisa el workspace sin cambiar nada. Después se prueban las conexiones con un pipeline mínimo (un par de minutos más). ${estimado.texto}`),
+      h('h1', { class: 'titulo' }, 'Revisando la instalación'),
+      h('p', { class: 'bajada' }, `Se sube la notebook de despliegue y se corre en modo revisión: compara con el workspace sin cambiar nada. Después se prueban las conexiones con un pipeline mínimo (un par de minutos más). ${estimado.texto}`),
       h('div', { class: 'tarjeta' },
         h('div', { style: 'display:flex;align-items:center;gap:14px;white-space:nowrap' }, h('div', { class: 'girando' }),
           h('b', {}, 'Revisando el workspace…'), h('span', { class: 'tiempo-plan ayuda' }, '')),
         h('div', { class: 'aviso amarillo demora-plan', hidden: true, style: 'margin:12px 0 0' },
-          'Tarda más de lo estimado. Suele ser la capacidad ocupada (otras cargas o sesiones de Spark): el plan sigue en curso y no hace falta hacer nada.'),
+          'Tarda más de lo estimado. Suele ser la capacidad ocupada (otras cargas o sesiones de Spark): la revisión sigue en curso y no hace falta hacer nada.'),
         consola()),
     );
-    barra('Podés dejar esta pestaña abierta; el plan sigue corriendo.', h('button', { class: 'boton', disabled: true }, 'Volver'));
+    barra('Podés dejar esta pestaña abierta; la revisión sigue corriendo.', h('button', { class: 'boton', disabled: true }, 'Volver'));
     return;
   }
   const plan = est.plan.plan ?? [];
@@ -722,10 +732,10 @@ function pantallaPlan() {
   const cuenta = (c) => plan.filter((p) => CLASE_ACCION(p.accion) === c).length;
   const porAmbiente = plan.some((p) => p.ambiente);
   pantalla().append(
-    h('h1', { class: 'titulo' }, conflictos.length ? 'El plan tiene conflictos' : 'Plan listo para instalar'),
+    h('h1', { class: 'titulo' }, conflictos.length ? 'La revisión encontró conflictos' : 'Revisión lista para instalar'),
     h('p', { class: 'bajada' }, `Versión ${est.plan.version} del integrador en ${destinoTexto()}.`),
     conflictos.length
-      ? h('div', { class: 'aviso error' }, `Hay ${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}: resolvelos y volvé a pedir el plan. No se aplicó nada.`)
+      ? h('div', { class: 'aviso error' }, `Hay ${conflictos.length} ${conflictos.length === 1 ? 'conflicto' : 'conflictos'}: resolvelos y volvé a revisar. No se aplicó nada.`)
       : h('div', { class: 'aviso ok' }, 'Sin conflictos. Revisá lo que se va a hacer y confirmá.'),
     (est.plan.avisos ?? []).length > 0 && h('div', { class: 'aviso amarillo' }, h('b', {}, 'Avisos'), h('ul', {}, est.plan.avisos.map((a) => h('li', {}, a)))),
     h('div', { class: 'tarjeta' },
@@ -746,8 +756,8 @@ function pantallaPlan() {
   );
   const volver = h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración');
   if (conflictos.length) {
-    barra('Corregí los conflictos (en Fabric o en la configuración) y pedí el plan de nuevo.', volver,
-      h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan de nuevo'));
+    barra('Corregí los conflictos (en Fabric o en la configuración) y revisá de nuevo.', volver,
+      h('button', { class: 'boton primario', onclick: verPlan }, 'Revisar de nuevo'));
     return;
   }
   const prueba = h('label', { class: 'ayuda', style: 'display:flex;gap:6px;align-items:center;margin:0' },
@@ -774,7 +784,7 @@ async function instalar() {
 // ---------------------------------------------------------------- 4. Instalacion
 
 /** Inicio de la instalacion y del plan segun los eventos (sirve tambien al recargar la pagina). */
-const inicioAplicacion = () => est.eventos.find((e) => e.tipo === 'etapa' && e.texto !== 'Plan')?.en ?? est.inicioAplicar ?? Date.now();
+const inicioAplicacion = () => est.eventos.find((e) => e.tipo === 'etapa' && e.texto !== 'Revisión')?.en ?? est.inicioAplicar ?? Date.now();
 const inicioPlan = () => est.eventos[0]?.en ?? est.inicio ?? Date.now();
 
 function etapasEsperadas() {
@@ -784,12 +794,12 @@ function etapasEsperadas() {
   if (conApp) lista.push('App');
   if (conApp && est.primeraVez) lista.push('Enlace con la app y prueba');
   else if (est.prueba) lista.push('Prueba de humo');
-  for (const e of est.eventos) if (e.tipo === 'etapa' && e.texto !== 'Plan' && !lista.includes(e.texto)) lista.push(e.texto);
+  for (const e of est.eventos) if (e.tipo === 'etapa' && e.texto !== 'Revisión' && !lista.includes(e.texto)) lista.push(e.texto);
   return lista;
 }
 
 function estadoEtapas() {
-  const inicios = est.eventos.filter((e) => e.tipo === 'etapa' && e.texto !== 'Plan');
+  const inicios = est.eventos.filter((e) => e.tipo === 'etapa' && e.texto !== 'Revisión');
   const fin = est.eventos.find((e) => e.tipo === 'fin' || e.tipo === 'error');
   return etapasEsperadas().map((nombre) => {
     const i = inicios.findIndex((e) => e.texto === nombre);
@@ -912,13 +922,13 @@ function pantallaError() {
   pantalla().append(
     h('h1', { class: 'titulo' }, 'La instalación se detuvo'),
     h('div', { class: 'aviso error' }, est.error),
-    h('p', { class: 'bajada' }, 'Lo que ya se creó queda en el workspace; volver a correr el plan es seguro: retoma desde donde quedó.'),
+    h('p', { class: 'bajada' }, 'Lo que ya se creó queda en el workspace; volver a revisar es seguro: retoma desde donde quedó.'),
     est.plan && h('div', { class: 'tarjeta' }, listaEtapas()),
     h('div', { class: 'tarjeta' }, h('b', {}, 'Detalle'), consola()),
   );
   barra('Revisá el detalle; si no es claro, copialo y pasalo a soporte.',
     h('button', { class: 'boton', onclick: () => irA('formulario') }, 'Volver a la configuración'),
-    h('button', { class: 'boton primario', onclick: verPlan }, 'Ver el plan de nuevo'));
+    h('button', { class: 'boton primario', onclick: verPlan }, 'Revisar de nuevo'));
 }
 
 async function cerrar() {

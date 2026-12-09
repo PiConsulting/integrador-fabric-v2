@@ -82,6 +82,7 @@ export function validarConfig(cfg) {
   }
   if (!/^[a-z][a-z0-9_]*$/.test(cfg.schema_staging ?? '')) e.schema_staging = 'Minúsculas, números y _.';
   req('conexion_pipelines', cfg.conexion_pipelines, 'Elegí la conexión FabricDataPipelines.');
+  req('conexion_notebook', cfg.conexion_notebook, 'Elegí la conexión Notebook.');
   if (cfg.sp_kv_url || cfg.sp_secreto_client_id || cfg.sp_secreto_client_secret) {
     if (!KV_URL.test(cfg.sp_kv_url ?? '')) e.sp_kv_url = 'URL del Key Vault, por ejemplo https://mi-kv.vault.azure.net/.';
     if (!SECRETO.test(cfg.sp_secreto_client_id ?? '')) e.sp_secreto_client_id = 'Nombre del secreto (letras, números y guiones).';
@@ -624,13 +625,13 @@ export async function planificar(ctx) {
   ctx.fabric ??= new Fabric(ctx.sesion.token);
   // El zip no se guarda en la configuracion: cada version del instalador usa su release.
   ctx.paquete = ctx.cfg.paquete || (await paquete(ctx.log));
-  ctx.etapa('Plan');
+  ctx.etapa('Revisión');
   const conApp = esDoble(ctx.cfg) || ctx.cfg.app?.instalar === 's';
   // Cada rama: plan de nb_int_deploy y, con su sesion de Spark ya liberada, la prueba real de las conexiones.
   const rama = async (amb, c, log) => {
     log('Subiendo nb_int_deploy al workspace...');
     const plId = await prepararDespliegue(ctx.fabric, c);
-    log('Corriendo el plan en Fabric (arranca una sesión de Spark)...');
+    log('Corriendo la revisión en Fabric (arranca una sesión de Spark)...');
     const plan = await correrDeploy(ctx.fabric, c, plId, 'plan', { paquete: ctx.paquete });
     const conexiones = await verificarConexiones(ctx.fabric, c, log);
     return { amb, plId, plan, conexiones };

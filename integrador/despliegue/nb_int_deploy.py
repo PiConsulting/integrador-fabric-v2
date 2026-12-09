@@ -11,8 +11,8 @@ schema_staging = "stg"
 permitir_staging_con_tablas = "0"   # 1 = aceptar un esquema de staging que ya tiene tablas
 zona_horaria = "America/Argentina/Buenos_Aires"
 zona_horaria_fabric = "Argentina Standard Time"   # la misma zona, con el nombre que usan las programaciones
-conexion_pipelines = ""        # conexion FabricDataPipelines con identidad del workspace (obligatoria)
-conexion_notebook = ""         # conexion Notebook con identidad del workspace (vacio: las notebooks corren con la identidad del pipeline)
+conexion_pipelines = ""        # conexion FabricDataPipelines existente (obligatoria; se recomienda autenticada con el SP)
+conexion_notebook = ""         # conexion Notebook existente (el instalador la exige; vacio: las notebooks corren con la identidad del pipeline)
 sp_kv_url = ""                 # service principal que publica y ejecuta los pipelines: Key Vault y NOMBRES de los secretos
 sp_secreto_client_id = ""
 sp_secreto_client_secret = ""
