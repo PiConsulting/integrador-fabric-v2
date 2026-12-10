@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
+import json, os, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'despliegue'))
 import notebooks as _nb  # noqa: E402
@@ -32,10 +32,17 @@ TENANT = AMBIENTE['tenant_id']
 _tok = None
 
 
+def _az(*args):
+    """Corre la CLI de az sin shell: los argumentos van como lista y no se interpretan."""
+    az = shutil.which('az') or shutil.which('az.cmd')
+    if not az:
+        raise RuntimeError('No se encontro la CLI de Azure (az) en el PATH.')
+    return subprocess.run([az, *args], capture_output=True, text=True)
+
+
 def _kv_secret(vault, name):
     """Lee un secreto de Key Vault con la sesion de az (el valor no se imprime ni se guarda)."""
-    out = subprocess.run(f'az keyvault secret show --vault-name {vault} -n {name} --query value -o tsv',
-                         capture_output=True, text=True, shell=True)
+    out = _az('keyvault', 'secret', 'show', '--vault-name', vault, '-n', name, '--query', 'value', '-o', 'tsv')
     if out.returncode != 0:
         raise RuntimeError(f'No se pudo leer el secreto {name} de {vault}: {out.stderr.strip()[:200]}')
     return out.stdout.strip()
@@ -57,8 +64,8 @@ def token():
                     f'https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token', data=data)) as r:
                 _tok = json.loads(r.read())['access_token']
         else:
-            _tok = subprocess.run('az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv',
-                                  capture_output=True, text=True, shell=True).stdout.strip()
+            _tok = _az('account', 'get-access-token', '--resource', 'https://api.fabric.microsoft.com',
+                       '--query', 'accessToken', '-o', 'tsv').stdout.strip()
     return _tok
 
 

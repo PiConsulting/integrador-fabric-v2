@@ -3,12 +3,25 @@ import { AuthError } from '@microsoft/rayfin-client';
 
 import { type AuthUser, type IAuthService, toAuthUser } from './IAuthService';
 
-// Local-dev fixture credentials. The bundled local backend ships without
-// Fabric/Entra, so this auth service signs in with a shared dev account.
-// These values only ever reach a developer's local machine — never use
-// them in production.
+// Local-dev account. The bundled local backend ships without Fabric/Entra, so
+// this auth service signs in with a local-only account. Its password is never
+// hardcoded: it comes from VITE_LOCAL_DEV_PASSWORD (.env.local, not versioned)
+// or is generated once per browser and kept in localStorage. It only ever
+// reaches a developer's local machine — never use it in production.
 const MOCK_EMAIL = 'dev@contoso.com';
-const MOCK_PASSWORD = 'LocalDev!Pass123';
+const CLAVE_PASSWORD = 'integrador-local-dev-password';
+
+function mockPassword(): string {
+  const deEntorno = import.meta.env.VITE_LOCAL_DEV_PASSWORD as string | undefined;
+  if (deEntorno) return deEntorno;
+  let guardada = localStorage.getItem(CLAVE_PASSWORD);
+  if (!guardada) {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    guardada = `Ld!${btoa(String.fromCharCode(...bytes))}`;
+    localStorage.setItem(CLAVE_PASSWORD, guardada);
+  }
+  return guardada;
+}
 
 /**
  * Local-development auth service. Used when the API URL targets localhost.
@@ -24,18 +37,26 @@ export class MockAuthService implements IAuthService {
 
   async signIn(): Promise<AuthUser> {
     const auth = this.client.auth;
+    const password = mockPassword();
 
     // Try sign-in. If the credentials are rejected (also how the backend
     // reports "user does not exist") create the account and retry. Other
     // errors (network, server, …) propagate unchanged.
     try {
-      await auth.signIn({ email: MOCK_EMAIL, password: MOCK_PASSWORD });
+      await auth.signIn({ email: MOCK_EMAIL, password });
     } catch (err) {
       if (!(err instanceof AuthError) || err.code !== 'INVALID_GRANT') {
         throw err;
       }
-      await auth.signUp({ email: MOCK_EMAIL, password: MOCK_PASSWORD });
-      await auth.signIn({ email: MOCK_EMAIL, password: MOCK_PASSWORD });
+      try {
+        await auth.signUp({ email: MOCK_EMAIL, password });
+      } catch (alta) {
+        throw new Error(
+          `The local account ${MOCK_EMAIL} exists with another password. Set VITE_LOCAL_DEV_PASSWORD in .env.local or reset the local backend data.`,
+          { cause: alta },
+        );
+      }
+      await auth.signIn({ email: MOCK_EMAIL, password });
     }
 
     const session = auth.getSession();
