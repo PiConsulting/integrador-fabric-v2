@@ -3,7 +3,7 @@
  * Todo lo que informa pasa por ctx.log (texto) y ctx.etapa (titulo de etapa), para mostrarlo en cualquiera de los dos.
  */
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -252,9 +252,14 @@ async function prepararCopiaApp(dir, log) {
       return !/^rayfin\/\.env/.test(rel);
     },
   });
+  // El enlace se rehace siempre hacia las dependencias de esta version: uno de una corrida anterior apunta a otra
+  // carpeta de npx (con la tooling vieja) o a una que ya no existe (y existsSync lo da por inexistente).
   for (const rel of ['node_modules', 'rayfin/functions/node_modules']) {
     const enlace = join(destino, rel);
-    if (!existsSync(enlace)) symlinkSync(join(APP_FUENTE, rel), enlace, 'junction');
+    let previo = null;
+    try { previo = lstatSync(enlace); } catch { /* no existe */ }
+    if (previo?.isSymbolicLink()) rmSync(enlace, { force: true });
+    if (!previo || previo.isSymbolicLink()) symlinkSync(join(APP_FUENTE, rel), enlace, 'junction');
   }
   return destino;
 }

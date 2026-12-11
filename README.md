@@ -8,7 +8,7 @@ Pipeline integrador de ingesta para Microsoft Fabric, guiado por metadata: lleva
 
 | Carpeta | Contenido |
 |---|---|
-| [`docs/`](./docs) | Instalación ([instalacion.md](./docs/instalacion.md)), diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) y presentación del producto ([landing/index.html](./docs/landing/index.html)) |
+| [`docs/`](./docs) | Instalación ([instalacion.md](./docs/instalacion.md)), diseño multiorigen ([multiorigen.md](./docs/multiorigen.md)), contratos ([contratos_integrador.md](./docs/contratos_integrador.md)), diseño de la app ([app_integrador_diseno.md](./docs/app_integrador_diseno.md)) y diagrama del flujo ([flujo_integrador.html](./docs/flujo_integrador.html)) presentación del producto ([landing/index.html](./docs/landing/index.html)) y seguimiento de seguridad ([seguridad.md](./docs/seguridad.md)) |
 | [`integrador/`](./integrador) | Notebooks y pipelines del integrador, y scripts para publicarlos en Fabric |
 | [`app_integrador/`](./app_integrador) | Fabric App (Rayfin): alta de tablas para desarrolladores, monitoreo y administración |
 
@@ -34,7 +34,7 @@ Un solo comando instala o actualiza el integrador y su app en un workspace de Fa
 npx -y github:PiConsulting/integrador-fabric-v2
 ```
 
-Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después las etapas **Requisitos → Configuración → Revisión → Instalación**: la lista de lo que tiene que estar preparado, un formulario con desplegables para el workspace, los lakehouses y las conexiones, la revisión contra el workspace y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.8`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
+Se abre el navegador: primero el inicio de sesión (si no hay una sesión de `az login`), después las etapas **Requisitos → Configuración → Revisión → Instalación**: la lista de lo que tiene que estar preparado, un formulario con desplegables para el workspace, los lakehouses y las conexiones, la revisión contra el workspace y el progreso de la instalación. Se puede instalar solo producción, solo desarrollo, o **desarrollo y producción juntos** en una corrida (cada uno en su workspace, con una sola app en producción). Para una versión fija: `npx -y github:PiConsulting/integrador-fabric-v2#v0.3.9`. Desde un clon del repo es lo mismo con `npm install` y `npm run instalar`; para automatizar existe la versión de consola, `npm run instalar:consola -- <nombre> [--plan] [--si]`.
 
 **Requisitos:** un usuario con rol Admin en el workspace. Antes, el equipo del cliente tiene que preparar lo que requiere permisos que el instalador no debe tener. **El instalador no crea conexiones, service principals ni secretos:** los elige de los que ya existen y prueba que funcionen.
 
