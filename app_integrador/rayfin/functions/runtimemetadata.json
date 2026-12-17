@@ -96,6 +96,7 @@
         }
       ],
       "contextAudiences": [
+        "Fabric",
         "Storage"
       ],
       "capabilities": []

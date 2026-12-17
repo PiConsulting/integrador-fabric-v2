@@ -171,9 +171,24 @@ udf.func(
   [],
 );
 
-/** Borra un directorio de OneLake (recursivo), con la ruta por nombre del lakehouse. Devuelve false si no existía. */
-async function borrarDeOneLake(token: string, workspaceId: string, lakehouse: string, ruta: string): Promise<boolean> {
-  const base = `https://onelake.dfs.fabric.microsoft.com/${workspaceId}/${lakehouse}.Lakehouse/${ruta}?recursive=true`;
+/**
+ * Id de cada lakehouse del workspace, por nombre. OneLake no acepta mezclar el id del workspace con el nombre del
+ * lakehouse (y hay tenants con los nombres deshabilitados: «FriendlyNameSupportDisabled»), así que se usan ids.
+ */
+async function idsDeLakehouses(token: string, workspaceId: string): Promise<Map<string, string>> {
+  const r = await fetch(`https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}/lakehouses`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!r.ok) {
+    throw new Error(`No se pudieron leer los lakehouses del workspace de DEV (${r.status}).`);
+  }
+  const lista = ((await r.json()) as { value?: { id: string; displayName: string }[] }).value ?? [];
+  return new Map(lista.map((l) => [l.displayName.toLowerCase(), l.id]));
+}
+
+/** Borra un directorio de OneLake (recursivo), con ids de workspace y lakehouse. Devuelve false si no existía. */
+async function borrarDeOneLake(token: string, workspaceId: string, lakehouseId: string, ruta: string): Promise<boolean> {
+  const base = `https://onelake.dfs.fabric.microsoft.com/${workspaceId}/${lakehouseId}/${ruta}?recursive=true`;
   let continuacion: string | null = null;
   do {
     const url: string = continuacion ? `${base}&continuation=${encodeURIComponent(continuacion)}` : base;
@@ -201,7 +216,7 @@ udf.func(
   async (
     tablaId: string,
     borrarDatos: boolean,
-    ctx: RayfinContext<AppSchema, AudienceType.Storage>,
+    ctx: RayfinContext<AppSchema, AudienceType.Storage | AudienceType.Fabric>,
   ): Promise<{ filasBorradas: string[]; tablasBorradas: string[]; tablasInexistentes: string[] }> => {
     const email = (ctx.getClaims().email ?? '').toLowerCase();
     if (!ADMIN_EMAILS_FUNCIONES.includes(email)) {
@@ -229,13 +244,19 @@ udf.func(
       const silver = tabla.nombre_destino ? camelToSnake(String(tabla.nombre_destino)) : nombre;
       // La baja solo se permite fuera de PROD: los datos que se borran son los de DEV.
       const workspaceId = await workspaceDe(ctx, 'DEV');
+      const lakehouses = await idsDeLakehouses(ctx.Tokens.Fabric, workspaceId);
+      const idDe = (nombre: string) => {
+        const id = lakehouses.get(nombre.toLowerCase());
+        if (!id) throw new Error(`No existe el lakehouse ${nombre} en el workspace de DEV.`);
+        return id;
+      };
       const rutas = [
         { lh: LAKEHOUSE_BRONZE, ruta: `Tables/${origen}/${nombre}` },
         { lh: LAKEHOUSE_BRONZE, ruta: `Tables/stg/${origen}_${nombre}` },
         { lh: LAKEHOUSE_SILVER, ruta: `Tables/${origen}/${silver}` },
       ];
       for (const r of rutas) {
-        const borrada = await borrarDeOneLake(ctx.Tokens.Storage, workspaceId, r.lh, r.ruta);
+        const borrada = await borrarDeOneLake(ctx.Tokens.Storage, workspaceId, idDe(r.lh), r.ruta);
         (borrada ? tablasBorradas : tablasInexistentes).push(`${r.lh}/${r.ruta}`);
       }
     }
