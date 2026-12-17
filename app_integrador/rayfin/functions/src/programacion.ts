@@ -1,3 +1,4 @@
+import { UserThrownError } from '@microsoft/fabric-user-data-functions';
 /**
  * Programación del orquestador de PROD a partir de los horarios de la app. La aplica `nb_int_identidad`
  * (modo programar) a nombre del service principal; acá solo se calculan las horas y se lee lo programado.
@@ -34,7 +35,7 @@ export function horasProgramadas(horarios: HorarioFila[], habilitaciones: Habili
   );
   const lista = [...horas].sort();
   if (lista.length > MAX_HORARIOS) {
-    throw new Error(`Hay ${lista.length} horarios distintos; Fabric admite hasta ${MAX_HORARIOS} por programación.`);
+    throw new UserThrownError(`Hay ${lista.length} horarios distintos; Fabric admite hasta ${MAX_HORARIOS} por programación.`);
   }
   return lista;
 }
@@ -53,7 +54,7 @@ async function fabric(token: string, metodo: string, url: string, cuerpo?: unkno
   });
   if (!r.ok) {
     const detalle = (await r.text()).slice(0, 300);
-    throw new Error(`Fabric respondió ${r.status} en ${metodo} programación: ${detalle}`);
+    throw new UserThrownError(`Fabric respondió ${r.status} en ${metodo} programación: ${detalle}`);
   }
   return r;
 }
