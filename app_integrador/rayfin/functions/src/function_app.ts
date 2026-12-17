@@ -1,6 +1,7 @@
 import {
   AudienceType,
   UserDataFunctions,
+  UserThrownError,
   type RayfinContext,
 } from '@microsoft/fabric-user-data-functions';
 
@@ -38,7 +39,7 @@ async function workspaceDe<A extends AudienceType>(ctx: RayfinContext<AppSchema,
     .findFirst();
   const ws = String(fila?.workspace_id ?? '');
   if (!GUID.test(ws)) {
-    throw new Error(`El ambiente ${ambiente} no está configurado. Cargá su workspace en «Ambientes».`);
+    throw new UserThrownError(`El ambiente ${ambiente} no está configurado. Cargá su workspace en «Ambientes».`);
   }
   return ws;
 }
@@ -53,12 +54,12 @@ async function destinoDe(
     headers: { Authorization: `Bearer ${ctx.Tokens.Fabric}` },
   });
   if (!r.ok) {
-    throw new Error(`No se pudieron leer los pipelines del workspace de ${ambiente} (${r.status}).`);
+    throw new UserThrownError(`No se pudieron leer los pipelines del workspace de ${ambiente} (${r.status}).`);
   }
   const pipelines = ((await r.json()) as { value?: { id: string; displayName: string }[] }).value ?? [];
   const id = (nombre: string) => {
     const p = pipelines.find((x) => x.displayName === nombre);
-    if (!p) throw new Error(`No existe ${nombre} en el workspace de ${ambiente}. ¿Está instalado el integrador?`);
+    if (!p) throw new UserThrownError(`No existe ${nombre} en el workspace de ${ambiente}. ¿Está instalado el integrador?`);
     return p.id;
   };
   return { workspaceId, pipelineId: id(PIPELINE_ORQUESTADOR), identidadPipelineId: id(PIPELINE_IDENTIDAD) };
@@ -97,25 +98,25 @@ udf.func(
       .where({ id: { eq: tablaId } })
       .findFirst();
     if (!tabla) {
-      throw new Error('La tabla no existe.');
+      throw new UserThrownError('La tabla no existe.');
     }
 
     if (ambiente === 'DEV') {
       if (!esAdmin && tabla.owner_id !== ctx.user.id) {
-        throw new Error('Solo el dueño de la tabla o un administrador pueden lanzar la carga en DEV.');
+        throw new UserThrownError('Solo el dueño de la tabla o un administrador pueden lanzar la carga en DEV.');
       }
       if (String(tabla.activo_dev) !== 'true') {
-        throw new Error('La tabla está pausada en DEV.');
+        throw new UserThrownError('La tabla está pausada en DEV.');
       }
     } else {
       if (!esAdmin) {
-        throw new Error('Solo un administrador puede lanzar cargas en PROD.');
+        throw new UserThrownError('Solo un administrador puede lanzar cargas en PROD.');
       }
       const hab = await data.HabilitacionProd.select(['id', 'activo'])
         .where({ tabla_id: { eq: tablaId } })
         .findFirst();
       if (!hab || String(hab.activo) !== 'true') {
-        throw new Error('La tabla no está habilitada en PROD.');
+        throw new UserThrownError('La tabla no está habilitada en PROD.');
       }
     }
 
@@ -131,7 +132,7 @@ udf.func(
     });
     if (respuesta.status !== 202) {
       const detalle = (await respuesta.text()).slice(0, 300);
-      throw new Error(`Fabric rechazó la ejecución (${respuesta.status}): ${detalle}`);
+      throw new UserThrownError(`Fabric rechazó la ejecución (${respuesta.status}): ${detalle}`);
     }
     const location = respuesta.headers.get('Location') ?? '';
     const jobInstanceId = location.replace(/\/$/, '').split('/').pop() ?? '';
@@ -150,7 +151,7 @@ udf.func(
     ctx: RayfinContext<AppSchema, AudienceType.Fabric>,
   ): Promise<{ estado: string; fin?: string; error?: string }> => {
     if (!GUID.test(jobInstanceId)) {
-      throw new Error('El identificador de la ejecución no es válido.');
+      throw new UserThrownError('El identificador de la ejecución no es válido.');
     }
     const destino = await destinoDe(ctx, ambiente);
     const url =
@@ -159,7 +160,7 @@ udf.func(
     const r = await fetch(url, { headers: { Authorization: `Bearer ${ctx.Tokens.Fabric}` } });
     if (!r.ok) {
       const detalle = (await r.text()).slice(0, 300);
-      throw new Error(`No se pudo leer el estado de la ejecución (${r.status}): ${detalle}`);
+      throw new UserThrownError(`No se pudo leer el estado de la ejecución (${r.status}): ${detalle}`);
     }
     const job = (await r.json()) as { status?: string; endTimeUtc?: string | null; failureReason?: { message?: string } | null };
     return {
@@ -180,7 +181,7 @@ async function idsDeLakehouses(token: string, workspaceId: string): Promise<Map<
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!r.ok) {
-    throw new Error(`No se pudieron leer los lakehouses del workspace de DEV (${r.status}).`);
+    throw new UserThrownError(`No se pudieron leer los lakehouses del workspace de DEV (${r.status}).`);
   }
   const lista = ((await r.json()) as { value?: { id: string; displayName: string }[] }).value ?? [];
   return new Map(lista.map((l) => [l.displayName.toLowerCase(), l.id]));
@@ -199,7 +200,7 @@ async function borrarDeOneLake(token: string, workspaceId: string, lakehouseId: 
     if (r.status === 404) return false;
     if (!r.ok) {
       const detalle = (await r.text()).slice(0, 300);
-      throw new Error(`No se pudo borrar ${ruta} (${r.status}): ${detalle}`);
+      throw new UserThrownError(`No se pudo borrar ${ruta} (${r.status}): ${detalle}`);
     }
     continuacion = r.headers.get('x-ms-continuation');
   } while (continuacion);
@@ -211,6 +212,17 @@ async function borrarDeOneLake(token: string, workspaceId: string, lakehouseId: 
  * y, si se pide, sus tablas de Bronze, staging y Silver en OneLake. Solo administradores y con la tabla fuera de PROD.
  * El historial del log no se toca.
  */
+/**
+ * Un error inesperado (de la base, de OneLake, de la red) llega a la app como «InternalError» sin detalle.
+ * Se reenvía con su texto real para que se pueda saber qué pasó.
+ */
+function paraUsuario(e: unknown, contexto: string): Error {
+  if (e instanceof UserThrownError) return e;
+  const detalle = e instanceof Error ? `${e.constructor.name}: ${e.message}` : String(e);
+  console.error(`${contexto}: ${detalle}`);
+  return new UserThrownError(`${contexto}. Detalle: ${detalle.slice(0, 500)}`);
+}
+
 udf.func(
   'darDeBajaTabla',
   async (
@@ -218,22 +230,37 @@ udf.func(
     borrarDatos: boolean,
     ctx: RayfinContext<AppSchema, AudienceType.Storage | AudienceType.Fabric>,
   ): Promise<{ filasBorradas: string[]; tablasBorradas: string[]; tablasInexistentes: string[] }> => {
+    try {
+      return await bajaDeTabla(tablaId, borrarDatos, ctx);
+    } catch (e) {
+      throw paraUsuario(e, 'No se pudo dar de baja la tabla');
+    }
+  },
+  [],
+);
+
+async function bajaDeTabla(
+  tablaId: string,
+  borrarDatos: boolean,
+  ctx: RayfinContext<AppSchema, AudienceType.Storage | AudienceType.Fabric>,
+): Promise<{ filasBorradas: string[]; tablasBorradas: string[]; tablasInexistentes: string[] }> {
+  {
     const email = (ctx.getClaims().email ?? '').toLowerCase();
     if (!ADMIN_EMAILS_FUNCIONES.includes(email)) {
-      throw new Error('Solo un administrador puede dar de baja una tabla.');
+      throw new UserThrownError('Solo un administrador puede dar de baja una tabla.');
     }
     const data = ctx.getDataClient();
     const tabla = await data.TablaIngesta.select(['id', 'nombre', 'origen', 'nombre_destino'])
       .where({ id: { eq: tablaId } })
       .findFirst();
     if (!tabla) {
-      throw new Error('La tabla no existe.');
+      throw new UserThrownError('La tabla no existe.');
     }
     // Los ids de las tablas hijas se guardan en minúsculas; se buscan con las dos variantes por las dudas.
     const ids = [...new Set([tablaId, tablaId.toLowerCase(), String(tabla.id), String(tabla.id).toLowerCase()])];
     const habs = await data.HabilitacionProd.select(['id', 'activo']).where({ tabla_id: { in: ids } }).execute();
     if (habs.some((h) => String(h.activo) === 'true')) {
-      throw new Error('La tabla está habilitada en PROD. Quitala de PROD antes de darla de baja.');
+      throw new UserThrownError('La tabla está habilitada en PROD. Quitala de PROD antes de darla de baja.');
     }
 
     const tablasBorradas: string[] = [];
@@ -247,7 +274,7 @@ udf.func(
       const lakehouses = await idsDeLakehouses(ctx.Tokens.Fabric, workspaceId);
       const idDe = (nombre: string) => {
         const id = lakehouses.get(nombre.toLowerCase());
-        if (!id) throw new Error(`No existe el lakehouse ${nombre} en el workspace de DEV.`);
+        if (!id) throw new UserThrownError(`No existe el lakehouse ${nombre} en el workspace de DEV.`);
         return id;
       };
       const rutas = [
@@ -279,14 +306,13 @@ udf.func(
 
     console.log(`darDeBajaTabla tabla=${tablaId} por=${email} borradas=${tablasBorradas.join(',')}`);
     return { filasBorradas, tablasBorradas, tablasInexistentes };
-  },
-  [],
-);
+  }
+}
 
 function exigirAdmin(ctx: RayfinContext<AppSchema, AudienceType.Fabric>): void {
   const email = (ctx.getClaims().email ?? '').toLowerCase();
   if (!ADMIN_EMAILS_FUNCIONES.includes(email)) {
-    throw new Error('Solo un administrador puede modificar la programación de PROD.');
+    throw new UserThrownError('Solo un administrador puede modificar la programación de PROD.');
   }
 }
 
@@ -300,7 +326,7 @@ async function identidadDe(ctx: RayfinContext<AppSchema, AudienceType.Fabric>, a
     .where({ ambiente: { eq: ambiente } })
     .findFirst();
   if (!ident || !ident.kv_url || !ident.secreto_client_id || !ident.secreto_client_secret) {
-    throw new Error(`No hay service principal configurado para ${ambiente}. Configuralo en «Ambientes».`);
+    throw new UserThrownError(`No hay service principal configurado para ${ambiente}. Configuralo en «Ambientes».`);
   }
   return ident;
 }
@@ -332,7 +358,7 @@ async function lanzarIdentidad(
   });
   if (r.status !== 202) {
     const detalle = (await r.text()).slice(0, 300);
-    throw new Error(`Fabric rechazó la ejecución de pl_int_identidad (${r.status}): ${detalle}`);
+    throw new UserThrownError(`Fabric rechazó la ejecución de pl_int_identidad (${r.status}): ${detalle}`);
   }
   return (r.headers.get('Location') ?? '').replace(/\/$/, '').split('/').pop() ?? '';
 }
@@ -357,14 +383,14 @@ udf.func(
   ): Promise<{ jobInstanceId: string }> => {
     const email = (ctx.getClaims().email ?? '').toLowerCase();
     if (!ADMIN_EMAILS_FUNCIONES.includes(email)) {
-      throw new Error('Solo un administrador puede verificar o aplicar la identidad de ejecución.');
+      throw new UserThrownError('Solo un administrador puede verificar o aplicar la identidad de ejecución.');
     }
     if (modo !== 'verificar' && modo !== 'aplicar') {
-      throw new Error('Modo inválido.');
+      throw new UserThrownError('Modo inválido.');
     }
     const ident = await identidadDe(ctx, ambiente);
     if (ident.ultimo_estado === 'EN_CURSO') {
-      throw new Error('Ya hay una verificación o aplicación en curso. Esperá a que termine.');
+      throw new UserThrownError('Ya hay una verificación o aplicación en curso. Esperá a que termine.');
     }
     const destino = await destinoDe(ctx, ambiente);
     const jobInstanceId = await lanzarIdentidad(ctx.Tokens.Fabric, destino, ident, modo);
@@ -404,7 +430,7 @@ udf.func(
     const auth = { Authorization: `Bearer ${ctx.Tokens.Fabric}`, 'Content-Type': 'application/json' };
     const r = await fetch(`${base}/items/${destino.identidadPipelineId}/jobs/instances/${jobId}`, { headers: auth });
     if (!r.ok) {
-      throw new Error(`No se pudo leer el estado de la ejecución (${r.status}).`);
+      throw new UserThrownError(`No se pudo leer el estado de la ejecución (${r.status}).`);
     }
     const job = (await r.json()) as { status?: string; failureReason?: { message?: string } | null };
     if (job.status === 'NotStarted' || job.status === 'InProgress') {
@@ -506,7 +532,7 @@ udf.func(
       leer<{ value?: { name: string; nodeSize?: string }[] }>(`${base}/spark/pools`),
     ]);
     if (!envs.ok) {
-      throw new Error(`No se pudieron leer los environments (${envs.status}).`);
+      throw new UserThrownError(`No se pudieron leer los environments (${envs.status}).`);
     }
     const tamanoPool = new Map((pools.body?.value ?? []).map((p) => [p.name, p.nodeSize ?? null]));
     const entornos = (envs.body?.value ?? []).filter((e) => e.displayName.startsWith(PREFIJO_ENTORNO));
